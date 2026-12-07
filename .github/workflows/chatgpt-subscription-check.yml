@@ -10,6 +10,7 @@ on:
       - 'custom_components/jarvis/conversation.py'
       - 'custom_components/jarvis/camera.py'
       - 'custom_components/jarvis/agent.py'
+      - 'custom_components/jarvis/tool_driver.py'
       - 'custom_components/jarvis/manifest.json'
       - 'tests/test_subscription_policy.py'
       - 'custom_components/jarvis/llm_provider.py'
@@ -78,7 +79,7 @@ jobs:
         run: |
           set -eu
           VERSION=$(python -c 'import json; print(json.load(open("custom_components/jarvis/manifest.json"))["version"])')
-          if [ "$VERSION" != "9.213.1-beta.2" ]; then exit 0; fi
+          if [ "$VERSION" != "9.213.1-beta.3" ]; then exit 0; fi
           TAG="v$VERSION"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Existing immutable beta release retained."
