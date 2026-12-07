@@ -8,6 +8,24 @@ The separate `chatgpt_subscription` provider uses the official Sign in with Chat
 
 References: [OpenAI overview](https://developers.openai.com/siwc/token-sharing-open-source), [self-hosted VMs](https://developers.openai.com/siwc/token-sharing-open-source/self-hosted-vms), [preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations).
 
+## Windows quick start (experimental)
+
+Download or clone this development branch onto your Windows PC, extract it if necessary, and open PowerShell in the repository root. Python 3.12+ and Windows OpenSSH Client must be available. Enable SSH on your test Home Assistant installation using the supported Terminal & SSH add-on or your own trusted SSH server; it must expose the real HA /config directory and use the same file owner as the HA runtime. Check the host key against your server before accepting it. Do not expose SSH to the Internet.
+
+Stop the HA Core/runtime (leave the SSH add-on running). Keep it stopped until transfer completes, especially when reauthorizing an existing session. Do not use a live production instance.
+
+```powershell
+py -3 -m venv .venv-siwc
+.\.venv-siwc\Scripts\python.exe -m pip install httpx "PyJWT[crypto]"
+.\.venv-siwc\Scripts\python.exe scripts\chatgpt_windows_setup.py root@homeassistant.local --port 22
+```
+
+Replace the SSH destination and port with your actual server settings. SSH may prompt for authentication. The helper prepares the server host ID, opens your local browser for official OAuth, and transfers the validated credentials over SSH. No plaintext token file is written on your Windows PC. Never enter ChatGPT credentials anywhere except OpenAI's sign-in page, and never paste a token into the assistant chat or an issue. The helper aborts if the remote session or host file changes during authorization.
+
+Restart HA Core and open **JARVIS → Settings → AI Models**. Confirm the subscription session appears, then select **TEST CONNECTION** and explicitly approve the single fixed prompt. This sends no household data and exposes no tools. A pass includes the actual model slug and latency in milliseconds. A failure does not switch to API-key billing. If the test passes, choose the subscription provider for Main Agent and an eligible model; keep Observer, camera analysis and autonomous controls disabled during the first trial. You can also test from a Linux helper with the `smoke-test --directory ...` command.
+
+This test has to be initiated from your authorized test instance. GitHub Actions runs only mocked tests, and cannot access your ChatGPT plan.
+
 ## Test setup (Linux; browser-local sign-in)
 
 Use a separate, disposable Home Assistant test instance. Disable Observer, camera analysis, background briefings, automations and autonomous device actions for the first trial. Use a synthetic test home, not personal camera footage or sensitive household data.
@@ -21,7 +39,7 @@ Use a separate, disposable Home Assistant test instance. Disable Observer, camer
 7. In Home Assistant, choose **JARVIS → Add a Provider → ChatGPT Subscription (experimental)** (or **Configure → LLM** for an existing test installation). Submit the form to validate the imported session and retrieve available models. Select the provider and one of the discovered model slugs under Finish Setup / Core. Reload the integration if necessary.
 8. Try a text-only query without tools. Next try a harmless read-only tool (for example checking a synthetic light's state). Do not test device actuation until function calls, errors and JARVIS's permission gates have been independently validated.
 
-The CLI is Linux-only for now; it relies on POSIX file permissions and file locking. Windows-native login and a browser-based HA sign-in button have not been implemented. A Linux VM with a local browser may be used for the setup helper.
+The direct file-based runtime CLI relies on POSIX permissions and locking. Windows users can use the separate SSH helper above. The Windows browser and real SSH transfer still need a live test.
 
 ## Recovery and disconnect
 
@@ -30,10 +48,10 @@ Missing or invalid session credentials should fail instead of silently moving to
 ## Known limitations
 
 - Only an imported single-account session, no native dashboard OAuth flow or account switcher.
-- No verified live OAuth, refresh, model availability or inference yet.
+- No verified live OAuth, refresh, model availability or inference yet. The HUD connection test is the first live validation step.
 - The provider adapter uses streamed Responses with store disabled, full message history, and namespaced local function tools. Temperature and output-token caps are not supported by the preview endpoint and are deliberately omitted. Token telemetry may show unknown dollar estimates.
-- Vision is not advertised by the provider until model-specific testing; background roles, autonomous tools and dashboard-specific UI remain unvalidated.
-- English setup strings only. The dashboard's provider lists and other provider-specific code may need further integration.
+- Vision is not advertised by the provider until model-specific testing. Background roles and autonomous tools remain unvalidated. The HUD includes text provider selection, setup status and an admin-only connection test.
+- English setup strings only. Dashboard rendering in a real HA instance and other provider-specific code still require full regression testing.
 - Credentials are protected on disk by file permissions, not encrypted at rest by this helper. Restrict access to the HA host and backups.
 
 ## Tests
