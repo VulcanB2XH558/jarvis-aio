@@ -100,3 +100,75 @@ def test_session_host_binding_permissions_and_token(tmp_path):
     assert not session.configured()
     with pytest.raises(sub.SubscriptionError):
         session.token()
+
+
+
+def _saved_session(tmp_path, *, expires_in=900):
+    session = sub.Session(tmp_path)
+    host = sub.host_id(tmp_path)
+    record = {"issuer": sub.ISSUER, "host_id": host, "client_id": "client",
+              "subject": "account", "email": "example@example.invalid",
+              "scopes": list(sub.REQUIRED), "access_token": "fake-token",
+              "refresh_token": "fake-refresh", "id_token": "fake-identity",
+              "expires_at": time.time() + expires_in}
+    sub._private_write(session.path, record)
+    return session
+
+
+def test_refresh_rotates_both_credentials_and_reuses_registration(tmp_path):
+    session = _saved_session(tmp_path, expires_in=-60)
+    replacement = {"token_type": "Bearer", "access_token": "new-token",
+                   "refresh_token": "new-refresh", "expires_in": 3600,
+                   "scope": " ".join(sub.REQUIRED)}
+    with patch.object(sub, "_client"), patch.object(sub, "_request", return_value=replacement) as request:
+        assert session.token() == "new-token"
+        assert session.token() == "new-token"
+        request.assert_called_once()
+        assert request.call_args.args[1:3] == ("POST", sub.TOKEN)
+        assert request.call_args.kwargs["data"] == {
+            "grant_type": "refresh_token", "client_id": "client",
+            "refresh_token": "fake-refresh", "resource": sub.RESOURCE}
+    record = sub._private_read(session.path)
+    assert record["refresh_token"] == "new-refresh"
+    assert record["subject"] == "account"
+
+
+def test_missing_replacement_refresh_token_fails_closed(tmp_path):
+    session = _saved_session(tmp_path, expires_in=-60)
+    replacement = {"token_type": "Bearer", "access_token": "new-token",
+                   "expires_in": 3600, "scope": " ".join(sub.REQUIRED)}
+    with patch.object(sub, "_client"), patch.object(sub, "_request", return_value=replacement):
+        with pytest.raises(sub.SubscriptionError):
+            session.token()
+    assert sub._private_read(session.path)["access_token"] == "fake-token"
+
+
+def test_models_preserves_visible_account_catalog_order(tmp_path):
+    session = _saved_session(tmp_path)
+    payload = {"models": [{"slug": "model-z", "visibility": "list"},
+                          {"slug": "hidden", "visibility": "hidden"},
+                          {"slug": "model-a", "visibility": "list"}]}
+    with patch.object(sub, "_client"), patch.object(sub, "_request", return_value=payload) as request:
+        assert session.models() == ["model-z", "model-a"]
+        assert request.call_args.args[1:3] == ("GET", sub.RESOURCE + "/models")
+        assert request.call_args.kwargs["headers"] == {"Authorization": "Bearer fake-token"}
+
+
+@pytest.mark.parametrize("remote_ok", [True, False])
+def test_signout_clears_all_tokens_and_retains_registration(tmp_path, remote_ok):
+    session = _saved_session(tmp_path)
+    with patch.object(sub, "_client") as client, patch.object(
+            sub, "_request", return_value={"revocation_endpoint": sub.ISSUER + "/revoke"}):
+        client.return_value.__enter__.return_value.post.return_value.status_code = 200 if remote_ok else 503
+        if remote_ok:
+            session.sign_out()
+        else:
+            with pytest.raises(sub.SubscriptionError, match="Signed out locally"):
+                session.sign_out()
+    record = sub._private_read(session.path)
+    assert record["signed_out"] is True
+    assert record["client_id"] == "client" and record["subject"] == "account"
+    assert not {"access_token", "refresh_token", "id_token"}.intersection(record)
+    assert not session.configured()
+    with pytest.raises(sub.SubscriptionError):
+        session.token()
