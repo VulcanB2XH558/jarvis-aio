@@ -144,6 +144,10 @@ class MemorySession(sub.Session):
                 self.record.update(sub._tokens(data, self.record))
         return self.record["access_token"]
 
+    def invalidate_access(self, rejected_token):
+        if self.record.get("access_token") == rejected_token:
+            self.record["expires_at"] = 0
+
     def sign_out(self):
         revoked = False
         try:
