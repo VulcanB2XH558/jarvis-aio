@@ -1556,9 +1556,14 @@ class ChatGPTSubscriptionProvider(LLMProvider):
         super().__init__("", model, None)
         self._session = Session(config_path(".storage", "jarvis_chatgpt"))
 
+    def supports_vision(self):
+        from .subscription_policy import VALIDATED_VISION
+        return self.model in VALIDATED_VISION
+
     def chat(self, messages, tools=None, max_tokens=512, temperature=0.7,
              model_override=None, thinking=None, run_state=None):
-        from .chatgpt_subscription import build_request, parse_result
+        from .chatgpt_subscription import build_request, parse_result, SubscriptionError
+        from . import subscription_policy as policy, jarvis_config
         import time
         from types import SimpleNamespace
 
@@ -1566,8 +1571,19 @@ class ChatGPTSubscriptionProvider(LLMProvider):
         started = time.perf_counter()
         # Plan-usage preview explicitly disallows temperature and output-token
         # limits. Full history is supplied; no persistent server state.
-        response = self._session.respond(build_request(model, messages, tools))
-        result = parse_result(response, tools)
+        request = build_request(model, messages, tools)
+        if any(isinstance(m.get("content"), list) and any(
+                p.get("type") == "input_image" for p in m["content"])
+                for m in request["input"]) and model not in policy.VALIDATED_VISION:
+            raise SubscriptionError("This model has not passed the subscription vision test")
+        ledger = self._session.directory / "budget.json"
+        policy.reserve(ledger, jarvis_config.get_all(), background=not policy.is_interactive())
+        try:
+            response = self._session.respond(request)
+            result = parse_result(response, tools)
+        except SubscriptionError as exc:
+            policy.pause_on_failure(ledger, exc)
+            raise
         _log_call_latency(self.name, model, time.perf_counter() - started, bool(tools))
         usage = response.get("usage")
         if isinstance(usage, dict):
