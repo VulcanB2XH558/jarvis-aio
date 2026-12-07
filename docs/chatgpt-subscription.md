@@ -8,6 +8,17 @@ The separate `chatgpt_subscription` provider uses the official Sign in with Chat
 
 References: [OpenAI overview](https://developers.openai.com/siwc/token-sharing-open-source), [self-hosted VMs](https://developers.openai.com/siwc/token-sharing-open-source/self-hosted-vms), [preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations).
 
+## Standalone Windows smoke test (no Home Assistant)
+
+From the development branch repository root, with the virtual environment and dependencies installed as described below:
+
+```powershell
+git pull --ff-only
+.\.venv-siwc\Scripts\python.exe scripts\chatgpt_windows_setup.py --standalone
+```
+
+Review ChatGPT Settings > Usage and disable app credit spending if you do not want paid credits used. Confirm the prompt, then authorize the agent in the official OpenAI browser page. The test validates the OAuth identity and permission, lists the account models, and sends one fixed text-only request to the public Responses API. Successful inference prints JARVIS_OK and a model and latency report. No SSH connection or Home Assistant changes occur. Tokens remain in memory, and the helper attempts to revoke the temporary session before exit. It retains only the non-secret host/account registration identifiers under your local application data directory for reauthorization. If revocation is unconfirmed, disconnect the test agent in ChatGPT settings. Never share callback URLs or credentials. A successful immediate test does not prove long-term refresh behavior.
+
 ## Windows quick start (experimental)
 
 Download or clone this development branch onto your Windows PC, extract it if necessary, and open PowerShell in the repository root. Python 3.12+ and Windows OpenSSH Client must be available. Enable SSH on your test Home Assistant installation using the supported Terminal & SSH add-on or your own trusted SSH server; it must expose the real HA /config directory and use the same file owner as the HA runtime. Check the host key against your server before accepting it. Do not expose SSH to the Internet.
