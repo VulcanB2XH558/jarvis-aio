@@ -82,6 +82,7 @@ PROVIDER_API_KEY_FIELDS = {
     "gemini":    CONF_GEMINI_API_KEY,
     "custom":    CONF_CUSTOM_API_KEY,
     "ollama":    None,
+    "chatgpt_subscription": None,  # separate protected OAuth session, never an API key
 }
 
 # Custom and Ollama each keep their own endpoint so configuring one can't
