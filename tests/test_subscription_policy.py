@@ -101,3 +101,12 @@ def test_preset_models_are_benchmark_choices():
     assert policy.PRESET["vision_model"] == "gpt-6-luna"
     assert policy.PRESET["fast_model"] == policy.PRESET["classifier_model"]
     assert policy.PRESET["review_enabled"] is False
+
+
+def test_fastest_conversation_default_and_catalog_order():
+    models = ["gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna", "new-model"]
+    assert policy.conversation_models(models) == ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "new-model"]
+    assert policy.conversation_default(models) == "gpt-6-luna"
+    assert policy.conversation_default(models, "gpt-6.1-terra") == "gpt-6.1-terra"
+    assert policy.conversation_default(["gpt-6.2-sol", "gpt-6.1-terra"]) == "gpt-6.1-terra"
+    assert policy.conversation_default([]) is None
