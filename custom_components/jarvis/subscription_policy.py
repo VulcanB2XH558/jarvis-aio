@@ -16,6 +16,26 @@ VALIDATED_VISION = frozenset({
     "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-luna",
 })
 PROVIDER = "chatgpt_subscription"
+# Measured two-turn conversation latency, fastest first (7 Dec 2026).
+CONVERSATION_ORDER = ("gpt-6-luna", "gpt-6.1-terra", "gpt-5.6-luna",
+                      "gpt-6-sol", "gpt-6-astra", "gpt-6.2-astra",
+                      "gpt-6.1-sol", "gpt-6.2-sol")
+
+
+def conversation_models(models):
+    """Prefer live benchmarked slugs without adding unavailable models."""
+    available = list(dict.fromkeys(models))
+    return [m for m in CONVERSATION_ORDER if m in available] + [
+        m for m in available if m not in CONVERSATION_ORDER]
+
+
+def conversation_default(models, current=None):
+    """Preserve an explicit eligible selection; otherwise choose fastest tested."""
+    if current in models:
+        return current
+    ordered = conversation_models(models)
+    return ordered[0] if ordered else None
+
 PRESET = {
     "llm_provider": PROVIDER, "model": "gpt-6.1-terra",
     "fast_provider": PROVIDER, "fast_model": "gpt-6-luna",
