@@ -70,6 +70,7 @@ def async_register(hass: HomeAssistant) -> None:
         websocket_api.async_register_command(hass, ws_get_calibration)
         websocket_api.async_register_command(hass, ws_list_models)
         websocket_api.async_register_command(hass, ws_chatgpt_subscription_test)
+        websocket_api.async_register_command(hass, ws_chatgpt_subscription_policy)
         websocket_api.async_register_command(hass, ws_suggestion_action)
         websocket_api.async_register_command(hass, ws_compose_automation)
         websocket_api.async_register_command(hass, ws_goal_action)
@@ -2301,15 +2302,27 @@ async def ws_update_config(
             model_key = {"llm_provider": "model", "fast_provider": "fast_model",
                          "classifier_provider": "classifier_model",
                          "reasoning_provider": "reasoning_model",
-                         "review_provider": "review_model"}.get(key)
+                         "review_provider": "review_model", "vision_provider": "vision_model",
+                         "camera_reasoning_provider": "camera_reasoning_model"}.get(key)
             if not model_key:
-                connection.send_error(msg["id"], "invalid_provider", "Subscription vision roles are not validated")
+                connection.send_error(msg["id"], "invalid_provider", "Unsupported subscription role")
                 return
             selected = msg.get("subscription_model")
             if not selected or selected not in await _fetch_models(hass, value, "", ""):
                 connection.send_error(msg["id"], "invalid_model", "Select an available ChatGPT subscription model")
                 return
+            if key in ("vision_provider", "camera_reasoning_provider"):
+                from .subscription_policy import VALIDATED_VISION
+                if selected not in VALIDATED_VISION:
+                    connection.send_error(msg["id"], "invalid_model", "Model has not passed the vision benchmark")
+                    return
             updates[model_key] = selected
+        if key in ("vision_model", "camera_reasoning_model"):
+            from .subscription_policy import VALIDATED_VISION
+            provider_key = key.replace("_model", "_provider")
+            if _runtime_opt(hass, entry, provider_key, "") == "chatgpt_subscription" and value not in VALIDATED_VISION:
+                connection.send_error(msg["id"], "invalid_model", "Model has not passed the vision benchmark")
+                return
         if key in {"review_provider", "review_model"} and value not in (None, ""):
             updates["review_enabled"] = True
         rc.update(updates)
@@ -2691,6 +2704,61 @@ def _fetch_gemini_models(api_key: str) -> list[str]:
 
 @websocket_api.require_admin
 @websocket_api.websocket_command({
+    vol.Required("type"): "jarvis/chatgpt_subscription_policy",
+    vol.Required("action"): vol.In(["status", "preset", "limits"]),
+    vol.Optional("daily_limit"): vol.All(int, vol.Range(min=0, max=1000)),
+    vol.Optional("background_limit"): vol.All(int, vol.Range(min=0, max=500)),
+    vol.Optional("background_enabled"): bool,
+})
+@websocket_api.async_response
+async def ws_chatgpt_subscription_policy(hass: HomeAssistant, connection, msg) -> None:
+    """Admin-only, credential-free budget management and benchmark preset."""
+    from . import subscription_policy as policy, jarvis_config
+    from .chatgpt_subscription import Session, SubscriptionError
+    from .paths import config_path
+    from .llm_provider import async_refresh_main_client
+    from . import observer as observer_mod
+
+    entry = _get_entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "no_entry", "No JARVIS config entry found")
+        return
+    session = Session(config_path(".storage", "jarvis_chatgpt", hass=hass))
+    ledger = session.directory / "budget.json"
+    try:
+        action = msg["action"]
+        updates = {}
+        if action == "preset":
+            available = await hass.async_add_executor_job(session.models)
+            if not {"gpt-6.1-terra", "gpt-6-luna"}.issubset(available):
+                raise SubscriptionError("Benchmark preset models are not available on this account")
+            updates = dict(policy.PRESET)
+            # Do not automatically enable observer, cameras, fast routing or any autonomy.
+            updates["subscription_background_enabled"] = False
+        elif action == "limits":
+            updates = {"subscription_" + k: msg[k] for k in (
+                "daily_limit", "background_limit", "background_enabled") if k in msg}
+        if updates:
+            runtime = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+            if not isinstance(runtime, dict):
+                raise SubscriptionError("JARVIS runtime unavailable")
+            await hass.async_add_executor_job(jarvis_config.set_many, updates)
+            runtime.setdefault("runtime_config", {}).update(updates)
+            if action == "preset":
+                await async_refresh_main_client(hass, entry)
+                if observer_mod.is_running():
+                    await observer_mod.refresh_tier_providers(hass, updates)
+        def snapshot():
+            return policy.status(ledger, jarvis_config.get_all())
+        result = await hass.async_add_executor_job(snapshot)
+        connection.send_result(msg["id"], result)
+    except SubscriptionError as exc:
+        connection.send_error(msg["id"], "subscription_policy_failed", str(exc))
+    except Exception:
+        connection.send_error(msg["id"], "subscription_policy_failed", "Could not read or update subscription policy; check JARVIS configuration")
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
     vol.Required("type"): "jarvis/chatgpt_subscription_test",
     vol.Optional("model"): str,
 })
@@ -2710,7 +2778,18 @@ async def ws_chatgpt_subscription_test(hass: HomeAssistant, connection, msg) -> 
     state["_subscription_test_last"] = now
     try:
         session = Session(config_path(".storage", "jarvis_chatgpt", hass=hass))
-        result = await hass.async_add_executor_job(session.smoke_test, msg.get("model"))
+        from . import subscription_policy as policy, jarvis_config
+        ledger = session.directory / "budget.json"
+        def probe():
+            policy.reserve(ledger, jarvis_config.get_all(), background=False, recovery_probe=True)
+            try:
+                result = session.smoke_test(msg.get("model"))
+            except SubscriptionError as exc:
+                policy.pause_on_failure(ledger, exc)
+                raise
+            policy.clear_pause(ledger)
+            return result
+        result = await hass.async_add_executor_job(probe)
         connection.send_result(msg["id"], result)
     except SubscriptionError as exc:
         connection.send_error(msg["id"], "subscription_test_failed", str(exc))
