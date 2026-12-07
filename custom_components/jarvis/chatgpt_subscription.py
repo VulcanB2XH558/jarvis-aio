@@ -232,7 +232,7 @@ def sign_in(directory):
                 raise SubscriptionError("Account identity changed")
             record = dict(tokens, client_id=issued, subject=identity["sub"],
                           email=identity.get("email", ""), id_token=data["id_token"],
-                          issuer=ISSUER)
+                          issuer=ISSUER, host_id=host)
             _private_write(path, record)
 
 
@@ -241,14 +241,30 @@ class Session:
         self.directory = Path(directory)
         self.path = self.directory / "active.json"
 
+    def _record(self):
+        record = _private_read(self.path)
+        host = _private_read(self.directory / "host.json")
+        if not isinstance(record, dict) or not isinstance(host, dict):
+            raise SubscriptionError("Invalid ChatGPT credential file")
+        if record.get("issuer") != ISSUER or not REQUIRED.issubset(record.get("scopes", [])):
+            raise SubscriptionError("ChatGPT plan permission required")
+        if not host.get("id") or record.get("host_id") != host["id"]:
+            raise SubscriptionError("ChatGPT session does not match this host")
+        if not record.get("client_id") or record["client_id"] == DYNAMIC:
+            raise SubscriptionError("Invalid client registration")
+        return record
+
+    def configured(self):
+        """Offline check; does not refresh or expose credentials."""
+        try:
+            self._record()
+            return True
+        except (SubscriptionError, TypeError, KeyError):
+            return False
+
     def token(self):
-        host_id(self.directory)
         with _locked(self.path):
-            record = _private_read(self.path)
-            if record.get("issuer") != ISSUER or not REQUIRED.issubset(record.get("scopes", [])):
-                raise SubscriptionError("ChatGPT plan permission required")
-            if not record.get("client_id") or record["client_id"] == DYNAMIC:
-                raise SubscriptionError("Invalid client registration")
+            record = self._record()
             if record.get("expires_at", 0) > time.time() + 90 and record.get("access_token"):
                 return record["access_token"]
             with _client() as client:
