@@ -2975,16 +2975,16 @@ dotLabel.textContent = lightBtn.classList.contains("adl")
   }
 
   _renderModelRoles(d) {
-    const ALL_PROVIDERS = ['groq', 'openai', 'gemini', 'ollama', 'anthropic', 'custom'];
+    const ALL_PROVIDERS = ['groq', 'openai', 'gemini', 'ollama', 'anthropic', 'custom', 'chatgpt_subscription'];
     const cfg = d.config || {};
     // Every provider JARVIS speaks is selectable. Ones without a stored key or
     // endpoint are marked "needs setup" — add a key in Settings → Devices &
     // Services → JARVIS → Configure and it starts fetching models. (Previously
     // the list was filtered to configured providers, which hid the fact that
     // OpenAI, Anthropic, and any OpenAI-compatible endpoint are supported too.)
-    const configured = (Array.isArray(cfg.configured_providers) && cfg.configured_providers.length)
+    const configured = Array.isArray(cfg.configured_providers)
       ? cfg.configured_providers
-      : ALL_PROVIDERS;
+      : ALL_PROVIDERS.filter(p => p !== 'chatgpt_subscription');
     const defaultProvider = configured[0] || 'groq';
     const cfgSet = new Set(configured);
     return this._modelRoles().map(r => {
@@ -2993,16 +2993,18 @@ dotLabel.textContent = lightBtn.classList.contains("adl")
       const curModel = cfg[r.modelKey] || '';
       // Show all known providers (all entries are safe literals); the current
       // one stays selected. Unconfigured providers carry a "needs setup" hint.
-      const provOpts = ALL_PROVIDERS.map(p => {
-        const label = cfgSet.has(p) ? p : `${p} — needs setup`;
-        return `<option value="${p}"${p === curProv ? ' selected' : ''}>${label}</option>`;
+      const provOpts = ALL_PROVIDERS.filter(p => p !== 'chatgpt_subscription' || !['vision','camrsn'].includes(r.role) || p === curProv).map(p => {
+        const name = p === 'chatgpt_subscription' ? 'ChatGPT Subscription (experimental)' : p;
+        const label = cfgSet.has(p) ? name : `${name} — needs setup`;
+        const disabled = p === 'chatgpt_subscription' && (!cfgSet.has(p) || ['vision','camrsn'].includes(r.role));
+        return `<option value="${p}"${p === curProv ? ' selected' : ''}${disabled ? ' disabled' : ''}>${label}</option>`;
       }).join('');
       // Model select starts with the current value + a loading hint; it's
       // repopulated live from the provider via _loadModelsFor().
       const modelOpts =
         (curModel ? `<option value="${this._esc(curModel)}" selected>${this._esc(curModel)}</option>` : '') +
         `<option value="" disabled>loading…</option>` +
-        `<option value="__custom__">✎ Custom…</option>`;
+        (curProv === 'chatgpt_subscription' ? '' : `<option value="__custom__">✎ Custom…</option>`);
       return `
         <div class="model-row" data-role="${r.role}">
           <span class="model-label">${r.label}</span>
@@ -3258,7 +3260,7 @@ dotLabel.textContent = lightBtn.classList.contains("adl")
         // so a stale/deprecated default can't silently break the connection.
         if (cur && !models.includes(cur)) {
           const cfgKey = selectEl.getAttribute('data-cfg-key');
-          const heal = this._pickHealModel(models, cfgKey);
+          const heal = provider === 'chatgpt_subscription' ? null : this._pickHealModel(models, cfgKey);
           if (heal && cfgKey) {
             this._saveConfig(cfgKey, heal);
             selectEl.setAttribute('data-current', heal);
@@ -3281,7 +3283,7 @@ dotLabel.textContent = lightBtn.classList.contains("adl")
         opts += (cur ? `<option value="${this._esc(cur)}" selected>${this._esc(cur)}</option>` : '');
         opts += `<option value="" disabled>no models found${this._esc(err)}</option>`;
       }
-      opts += `<option value="__custom__">✎ Custom…</option>`;
+      if (provider !== 'chatgpt_subscription') opts += `<option value="__custom__">✎ Custom…</option>`;
       selectEl.innerHTML = opts;
     } catch (_) {
       /* leave current options in place on error */
@@ -6411,6 +6413,13 @@ dotLabel.textContent = lightBtn.classList.contains("adl")
         </div>
         <div class="model-hint">Model lists are fetched live from each provider. Pick "Custom…" to enter one manually.</div>
         <div class="model-hint">Groq, OpenAI, Google Gemini, Anthropic, a local Ollama server, and any OpenAI-compatible endpoint (Custom) are all supported. A provider marked <em>needs setup</em> has no key yet — add one in Settings → Devices &amp; Services → JARVIS → Configure, then it appears here ready to use.</div>
+        <div class="model-hint" style="margin-top:12px">
+          <strong>ChatGPT Subscription (experimental)</strong> · ${(d.config?.configured_providers || []).includes('chatgpt_subscription') ? 'Session present — test before use' : 'Not connected'}.
+          Uses your eligible ChatGPT plan allowance. Vision and autonomous operation are not validated.
+          <a href="https://github.com/VulcanB2XH558/jarvis-aio/blob/feature/chatgpt-subscription/docs/chatgpt-subscription.md" target="_blank" rel="noopener noreferrer">Windows setup guide</a> ·
+          <a href="https://chatgpt.com/#settings/usage" target="_blank" rel="noopener noreferrer">Manage ChatGPT usage</a>
+          ${this._hass?.user?.is_admin && (d.config?.configured_providers || []).includes('chatgpt_subscription') ? '<button type="button" class="toggle-btn subscription-test">TEST CONNECTION</button><span class="subscription-test-status" role="status" aria-live="polite"></span>' : ''}
+        </div>
         <div class="ctx-size-row" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line);display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
           <span style="font-family:var(--font-mono);font-size:10px;color:var(--text-dim);letter-spacing:0.04em;">PROMPT SIZE \u00b7 entity names per type</span>
           <input class="cfg-field cfg-num" type="number" min="0" max="15" step="1" data-cfg-key="home_context_max_entities" value="${d.config?.home_context_max_entities ?? 15}" style="width:56px;" title="Fewer names = smaller prompt">
@@ -8402,6 +8411,25 @@ ${this._renderExcludedEntities(d)}
       });
     }
 
+    const subscriptionTest = this.shadowRoot.querySelector(".subscription-test");
+    subscriptionTest?.addEventListener("click", async () => {
+      if (!window.confirm("Send one fixed test prompt to OpenAI using your ChatGPT plan? No household data or tools are included.")) return;
+      const status = this.shadowRoot.querySelector(".subscription-test-status");
+      subscriptionTest.disabled = true;
+      if (status) status.textContent = " Testing…";
+      try {
+        const main = this.shadowRoot.querySelector('.model-row[data-role="llm"]');
+        const model = main?.querySelector(".prov-select")?.value === "chatgpt_subscription"
+          ? main.querySelector(".model-select")?.value : "";
+        const result = await this._hass.callWS({type:"jarvis/chatgpt_subscription_test", ...(model ? {model} : {})});
+        if (status) status.textContent = result.ok ? " Passed: " + result.model + " (" + result.latency_ms + " ms)" : " Test failed";
+      } catch (err) {
+        if (status) status.textContent = " Failed: " + (err?.message || "Check your session");
+      } finally {
+        subscriptionTest.disabled = false;
+      }
+    });
+
     // AI Models: provider + live-fetched model dropdowns, with custom fallback.
     // No _fetchAndRender on change — that would tear down the just-populated
     // model list. The native <select> already reflects the new value, and the
@@ -8415,6 +8443,7 @@ ${this._renderExcludedEntities(d)}
       // hidden by default, revealed when "Custom…" is chosen.
       if (customInput) customInput.style.display = "none";
       // Populate live models for the current provider.
+      let previousProvider = provSel.value;
       this._loadModelsFor(provSel.value, modelSel);
       // Provider change → persist + refetch this role's model list, then
       // persist the resulting first model so provider+model stay CONSISTENT.
@@ -8423,7 +8452,25 @@ ${this._renderExcludedEntities(d)}
       provSel.addEventListener("change", async (e) => {
         const provider = e.target.value;
         const provKey = provSel.getAttribute("data-cfg-key");
+        if (provider === "chatgpt_subscription") {
+          provSel.disabled = true;
+          try {
+            const res = await this._hass.callWS({type:"jarvis/list_models", provider});
+            const first = res?.models?.[0];
+            if (!first) throw new Error("No eligible subscription models; check connection");
+            await this._hass.callWS({type:"jarvis/update_config", key:provKey, value:provider, subscription_model:first});
+            previousProvider = provider;
+            modelSel.setAttribute("data-current", first);
+            if (customInput) customInput.style.display = "none";
+            await this._loadModelsFor(provider, modelSel);
+          } catch (err) {
+            provSel.value = previousProvider;
+            this._toast("Subscription selection failed: " + (err?.message || "Check your session"), "err");
+          } finally { provSel.disabled = false; }
+          return;
+        }
         await this._saveConfig(provKey, provider);
+        previousProvider = provider;
         // Main Agent only: clear the shared base_url when switching to a
         // provider that has a built-in endpoint, so a stale base_url can't
         // misroute the call (e.g. a Groq client pointed at Google's URL →
