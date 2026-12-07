@@ -7,6 +7,10 @@ on:
     paths:
       - 'custom_components/jarvis/chatgpt_subscription.py'
       - 'custom_components/jarvis/subscription_policy.py'
+      - 'custom_components/jarvis/subscription_pairing.py'
+      - 'scripts/chatgpt_pair.py'
+      - 'tests/test_subscription_pairing.py'
+      - 'tests/test_chatgpt_pair_helper.py'
       - 'custom_components/jarvis/conversation.py'
       - 'custom_components/jarvis/camera.py'
       - 'custom_components/jarvis/agent.py'
@@ -42,7 +46,7 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install pytest httpx aiohttp
       - run: python -m compileall -q custom_components/jarvis
-      - run: python -m pytest -q tests/test_chatgpt_subscription.py tests/test_chatgpt_windows_setup.py tests/test_chatgpt_benchmark.py tests/test_subscription_policy.py
+      - run: python -m pytest -q tests/test_chatgpt_subscription.py tests/test_chatgpt_windows_setup.py tests/test_chatgpt_benchmark.py tests/test_subscription_policy.py tests/test_subscription_pairing.py tests/test_chatgpt_pair_helper.py
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -59,12 +63,25 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install pytest httpx
-      - run: python -m pytest --noconftest -q tests/test_chatgpt_windows_setup.py tests/test_chatgpt_benchmark.py
+      - run: python -m pytest --noconftest -q tests/test_chatgpt_windows_setup.py tests/test_chatgpt_benchmark.py tests/test_chatgpt_pair_helper.py
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install pytest httpx
+      - run: python -m pytest --noconftest -q tests/test_chatgpt_pair_helper.py
 
   beta-release:
     # Explicitly confined to the user's fork and development branch.
     if: github.repository == 'VulcanB2XH558/jarvis-aio' && github.ref == 'refs/heads/feature/chatgpt-subscription'
-    needs: [offline, windows]
+    needs: [offline, windows, macos]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -79,7 +96,7 @@ jobs:
         run: |
           set -eu
           VERSION=$(python -c 'import json; print(json.load(open("custom_components/jarvis/manifest.json"))["version"])')
-          if [ "$VERSION" != "9.213.1-beta.4" ]; then exit 0; fi
+          if [ "$VERSION" != "9.213.1-beta.5" ]; then exit 0; fi
           TAG="v$VERSION"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Existing immutable beta release retained."
