@@ -164,81 +164,86 @@ def _callback(query, state, previous):
     return issued, get("code")
 
 
+def authorize(host, previous=None):
+    """Complete browser-local OAuth; return validated credentials in memory."""
+    if previous and (previous.get("host_id") != host or previous.get("issuer") != ISSUER):
+        raise SubscriptionError("Saved registration does not match this host")
+    state, nonce, verifier = (secrets.token_urlsafe(48) for _ in range(3))
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    result = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_GET(self):
+            parsed = urlsplit(self.path)
+            if parsed.path != "/auth/callback":
+                self.send_error(404)
+                return
+            if result:
+                self.send_error(409)
+                return
+            try:
+                result.append(_callback(parsed.query, state, previous))
+                message = b"Authorization received. Return to JARVIS setup."
+            except SubscriptionError as exc:
+                result.append(exc)
+                message = b"Authorization rejected. Return to JARVIS setup."
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(message)
+
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        server.timeout = 1
+        redirect = f"http://127.0.0.1:{server.server_port}/auth/callback"
+        params = dict(client_id=previous["client_id"] if previous else DYNAMIC,
+                      ext_agent_host_id=host, redirect_uri=redirect, response_type="code",
+                      scope=SCOPES, resource=RESOURCE, state=state, nonce=nonce,
+                      code_challenge=challenge, code_challenge_method="S256")
+        if previous:
+            # ID-token hints go ONLY to the OpenAI authorize endpoint; never log this URL.
+            if previous.get("id_token"):
+                params["id_token_hint"] = previous["id_token"]
+            if previous.get("email"):
+                params["login_hint"] = previous["email"]
+        else:
+            params["agent_name_hint"] = "JARVIS AI Assistant"
+        url = AUTHORIZE + "?" + urlencode(params)
+        if not webbrowser.open(url):
+            raise SubscriptionError("Could not open system browser; use a browser-local Linux session")
+        deadline = time.monotonic() + 300
+        while not result and time.monotonic() < deadline:
+            server.handle_request()
+        if not result:
+            raise SubscriptionError("Sign-in timed out")
+        if isinstance(result[0], Exception):
+            raise result[0]
+        issued, code = result[0]
+    with _client() as client:
+        data = _request(client, "POST", TOKEN, data=dict(
+            grant_type="authorization_code", client_id=issued, code=code,
+            code_verifier=verifier, redirect_uri=redirect, resource=RESOURCE))
+        tokens = _tokens(data)
+        identity = _identity(client, data.get("id_token"), issued, nonce)
+        if previous and identity["sub"] != previous["subject"]:
+            raise SubscriptionError("Account identity changed")
+        record = dict(tokens, client_id=issued, subject=identity["sub"],
+                      email=identity.get("email", ""), id_token=data["id_token"],
+                      issuer=ISSUER, host_id=host)
+    return record
+
+
 def sign_in(directory):
-    """Run on browser's Linux host (WSL may require loopback forwarding)."""
+    """Authorize a Linux runtime or protected local staging directory."""
     directory = Path(directory)
     path = directory / "active.json"
     host = host_id(directory)
     with _locked(path):
         previous = _private_read(path) if path.exists() else None
-        if previous and (previous.get("host_id") != host or previous.get("issuer") != ISSUER):
-            raise SubscriptionError("Saved registration does not match this host")
-        state, nonce, verifier = (secrets.token_urlsafe(48) for _ in range(3))
-        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
-        result = []
-
-        class Handler(BaseHTTPRequestHandler):
-            def log_message(self, *_):
-                pass
-
-            def do_GET(self):
-                parsed = urlsplit(self.path)
-                if parsed.path != "/auth/callback":
-                    self.send_error(404)
-                    return
-                if result:
-                    self.send_error(409)
-                    return
-                try:
-                    result.append(_callback(parsed.query, state, previous))
-                    message = b"Authorization received. Return to JARVIS setup."
-                except SubscriptionError as exc:
-                    result.append(exc)
-                    message = b"Authorization rejected. Return to JARVIS setup."
-                self.send_response(200)
-                self.send_header("Content-Type", "text/plain; charset=utf-8")
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                self.wfile.write(message)
-
-        with HTTPServer(("127.0.0.1", 0), Handler) as server:
-            server.timeout = 1
-            redirect = f"http://127.0.0.1:{server.server_port}/auth/callback"
-            params = dict(client_id=previous["client_id"] if previous else DYNAMIC,
-                          ext_agent_host_id=host, redirect_uri=redirect, response_type="code",
-                          scope=SCOPES, resource=RESOURCE, state=state, nonce=nonce,
-                          code_challenge=challenge, code_challenge_method="S256")
-            if previous:
-                # ID-token hints go ONLY to the OpenAI authorize endpoint; never log this URL.
-                if previous.get("id_token"):
-                    params["id_token_hint"] = previous["id_token"]
-                if previous.get("email"):
-                    params["login_hint"] = previous["email"]
-            else:
-                params["agent_name_hint"] = "JARVIS AI Assistant"
-            url = AUTHORIZE + "?" + urlencode(params)
-            if not webbrowser.open(url):
-                raise SubscriptionError("Could not open system browser; use a browser-local Linux session")
-            deadline = time.monotonic() + 300
-            while not result and time.monotonic() < deadline:
-                server.handle_request()
-            if not result:
-                raise SubscriptionError("Sign-in timed out")
-            if isinstance(result[0], Exception):
-                raise result[0]
-            issued, code = result[0]
-        with _client() as client:
-            data = _request(client, "POST", TOKEN, data=dict(
-                grant_type="authorization_code", client_id=issued, code=code,
-                code_verifier=verifier, redirect_uri=redirect, resource=RESOURCE))
-            tokens = _tokens(data)
-            identity = _identity(client, data.get("id_token"), issued, nonce)
-            if previous and identity["sub"] != previous["subject"]:
-                raise SubscriptionError("Account identity changed")
-            record = dict(tokens, client_id=issued, subject=identity["sub"],
-                          email=identity.get("email", ""), id_token=data["id_token"],
-                          issuer=ISSUER, host_id=host)
-            _private_write(path, record)
+        _private_write(path, authorize(host, previous))
 
 
 class Session:
@@ -305,6 +310,23 @@ class Session:
                 return completed_response(response.iter_lines())
         except (httpx.HTTPError, ValueError):
             raise SubscriptionError("ChatGPT inference interrupted") from None
+
+    def smoke_test(self, model=None):
+        """One explicitly initiated, tool-free inference; no household context."""
+        models = self.models()
+        if not models:
+            raise SubscriptionError("No subscription models available")
+        model = model or models[0]
+        if model not in models:
+            raise SubscriptionError("Selected model is not available to this account")
+        started = time.monotonic()
+        response = self.respond(build_request(model, [
+            {"role": "user", "content": "Reply with exactly JARVIS_OK"}
+        ]))
+        result = parse_result(response)
+        if result["text"].strip() != "JARVIS_OK":
+            raise SubscriptionError("Test response did not match the expected text")
+        return {"ok": True, "model": model, "latency_ms": round((time.monotonic() - started) * 1000)}
 
     def sign_out(self):
         """Stop local use even if remote revocation is unavailable; keep registration."""
@@ -440,8 +462,9 @@ def parse_result(response, tools=None):
 
 def main():
     parser = argparse.ArgumentParser(description="JARVIS experimental ChatGPT sign-in (Linux)")
-    parser.add_argument("command", choices=["init-host", "sign-in", "models", "sign-out"])
+    parser.add_argument("command", choices=["init-host", "sign-in", "models", "smoke-test", "sign-out"])
     parser.add_argument("--directory", required=True, type=Path)
+    parser.add_argument("--model", help="Optional account model slug for smoke-test")
     args = parser.parse_args()
     try:
         if args.command == "init-host":
@@ -452,6 +475,8 @@ def main():
             print("ChatGPT account authorized. Protect active.json.")
         elif args.command == "models":
             print("\n".join(Session(args.directory).models()))
+        elif args.command == "smoke-test":
+            print(json.dumps(Session(args.directory).smoke_test(args.model)))
         else:
             Session(args.directory).sign_out()
             print("Session revoked")
