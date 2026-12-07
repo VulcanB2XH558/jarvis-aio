@@ -25,7 +25,7 @@ The CLI is Linux-only for now; it relies on POSIX file permissions and file lock
 
 ## Recovery and disconnect
 
-Missing or invalid session credentials should fail instead of silently moving to paid API billing in the provider factory. Jarvis's other separately configured providers and automatic routing remain separate, and may incur their own costs. On quota or connection errors, do not automatically retry or switch to paid OpenAI API usage. If reauthorization is needed, stop/reconfigure the provider and repeat setup. Disconnect JARVIS in ChatGPT account settings; the helper has an experimental `sign-out` command which attempts revocation and only removes the local session after a successful response. If revocation cannot be confirmed, disconnect in ChatGPT settings first and then remove the local session. Never expose a token in a bug report.
+Missing or invalid session credentials should fail instead of silently moving to paid API billing in the provider factory. Jarvis's other separately configured providers and automatic routing remain separate, and may incur their own costs. On quota or connection errors, do not automatically retry or switch to paid OpenAI API usage. If reauthorization is needed, stop/reconfigure the provider and repeat setup. Disconnect JARVIS in ChatGPT account settings; the helper has an experimental `sign-out` command which attempts remote revocation and clears local tokens even if that request fails. The local record retains only the registration identity and host mapping, so a later sign-in can reuse the client ID. If revocation cannot be confirmed, disconnect in ChatGPT settings. Never expose a token in a bug report.
 
 ## Known limitations
 
