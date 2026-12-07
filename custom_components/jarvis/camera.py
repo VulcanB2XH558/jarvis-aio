@@ -175,7 +175,7 @@ def _make_client(hass: HomeAssistant, provider: str, model: str, fallback,
             base_cfg if base_cfg is not None else _base_url_cfg(hass), provider)
         # Ollama needs no key at all; Custom is explicitly allowed to have
         # none as long as its endpoint is configured.
-        if not api_key and provider not in ("ollama", "custom"):
+        if not api_key and provider not in ("ollama", "custom", "chatgpt_subscription"):
             return fallback
         if not api_key and provider == "custom" and not base_url:
             return fallback
@@ -197,6 +197,8 @@ def _make_client(hass: HomeAssistant, provider: str, model: str, fallback,
         _PROVIDER_CACHE[key] = client
         return client
     except Exception as exc:
+        if provider == "chatgpt_subscription":
+            raise
         _LOGGER.warning(
             "camera: could not create %s/%s provider (%s) — using fallback",
             provider, model, exc,
