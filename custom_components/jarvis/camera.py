@@ -33,6 +33,7 @@ from .camera_view import PUBLIC_AREA_PATTERNS as _PUBLIC_AREA_PATTERNS
 from .const import JARVIS_PERSONA, DOMAIN
 from .database import save_message
 from .directive_helper import build_system_prompt
+from .subscription_policy import async_inference_job
 from .tts_helper import async_announce
 
 try:
@@ -236,8 +237,7 @@ async def _capped_camera_chat(hass: HomeAssistant, client, **chat_kwargs):
     number of executor threads camera analysis can tie up is bounded no matter how
     slow the provider is."""
     async with _VISION_SEMAPHORE:
-        return await hass.async_add_executor_job(
-            lambda: client.chat(**chat_kwargs))
+        return await async_inference_job(hass, lambda: client.chat(**chat_kwargs))
 
 
 async def _vision_describe(hass, client, messages, model, thinking, camera_name=""):
