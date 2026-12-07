@@ -2729,7 +2729,11 @@ async def ws_chatgpt_subscription_account(hass: HomeAssistant, connection, msg) 
                 await hass.async_add_executor_job(disconnect)
             except SubscriptionError:
                 status = await hass.async_add_executor_job(pairing.account_status, session)
-                if status["connected"]:
+                # Only claim local revocation if the actual saved record was cleared.
+                from .chatgpt_subscription import _private_read
+                def cleared():
+                    return not session.path.exists() or _private_read(session.path).get("signed_out") is True
+                if status["connected"] or not await hass.async_add_executor_job(cleared):
                     raise
                 connection.send_result(msg["id"], dict(status, warning="Local session cleared; remote revocation not confirmed. Disconnect JARVIS in ChatGPT settings."))
                 return
