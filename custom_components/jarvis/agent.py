@@ -29,6 +29,7 @@ from typing import Any, Optional, Sequence
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import llm
 
+from .subscription_policy import async_inference_job
 _LOGGER = logging.getLogger(__name__)
 
 MAX_TOOL_ITERATIONS = 10
@@ -4075,7 +4076,7 @@ async def _maybe_summarize(
         summarizer = await _summarizer_provider(
             hass, config, provider_name, api_key, model, base_url,
         )
-        result = await hass.async_add_executor_job(
+        result = await async_inference_job(hass, 
             summarizer.chat,
             [{"role": "user", "content": prompt}],
             None, 256, 0.3,
@@ -5114,7 +5115,7 @@ async def _maybe_web_rescue(hass, answer, *, user_text, client, hass_api,
          "content": f"Question: {user_text}\n\nWeb results:\n{research}"},
     ]
     try:
-        res = await hass.async_add_executor_job(
+        res = await async_inference_job(hass, 
             lambda: client.chat(messages=msgs, max_tokens=500, temperature=0.4))
         narrated = _strip_think_text((res.get("text") or "").strip())
         return narrated or answer
@@ -5610,7 +5611,7 @@ async def run_agent(
         _cap = max(1, min(int(max_iterations), MAX_TOOL_ITERATIONS))
     for iteration in range(_cap):
         try:
-            result = await hass.async_add_executor_job(
+            result = await async_inference_job(hass, 
                 lambda: client.chat(
                     working, tools or None, 1024, temperature,
                     run_state=llm_run_state,
@@ -5638,7 +5639,7 @@ async def run_agent(
                 )
                 tools = None
                 try:
-                    result = await hass.async_add_executor_job(
+                    result = await async_inference_job(hass, 
                         lambda: client.chat(
                             working, None, 1024, temperature,
                             run_state=llm_run_state,
@@ -5662,7 +5663,7 @@ async def run_agent(
                     iteration,
                 )
                 try:
-                    result = await hass.async_add_executor_job(
+                    result = await async_inference_job(hass, 
                         lambda: client.chat(
                             working, tools or None, 1024, temperature,
                             run_state=llm_run_state,
@@ -5677,7 +5678,7 @@ async def run_agent(
                             iteration,
                         )
                         try:
-                            result = await hass.async_add_executor_job(
+                            result = await async_inference_job(hass, 
                                 lambda: client.chat(
                                     working, None, 1024, temperature,
                                     run_state=llm_run_state,
@@ -5770,7 +5771,7 @@ async def run_agent(
                     else:
                         raise RuntimeError("No configured reasoning tier available")
                     fallback_run_state: dict[str, Any] = {}
-                    result = await hass.async_add_executor_job(
+                    result = await async_inference_job(hass, 
                         lambda: client.chat(
                             working, tools or None, 1024, temperature,
                             run_state=fallback_run_state,
@@ -5943,7 +5944,7 @@ async def run_agent(
         "content": "Summarize what you've done briefly.",
     })
     try:
-        result = await hass.async_add_executor_job(
+        result = await async_inference_job(hass, 
             lambda: client.chat(
                 working, None, 512, temperature,
                 run_state=llm_run_state,
