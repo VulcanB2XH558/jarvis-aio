@@ -173,6 +173,7 @@ async def async_begin(hass):
     register_view(hass)
     cancel(hass)
     pairing, code = await hass.async_add_executor_job(begin, _session(hass))
+    cancel(hass)
     hass.data[STATE_KEY] = pairing
     return {"code": code, "url": url, "expires_in": TTL}
 
