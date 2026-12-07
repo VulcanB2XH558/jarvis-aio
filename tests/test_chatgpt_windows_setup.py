@@ -48,3 +48,43 @@ def test_reject_unsafe_ssh_targets(target):
         with pytest.raises(win.sub.SubscriptionError):
             win.ssh(target, 22, "fixed")
         run.assert_not_called()
+
+
+
+def test_standalone_no_ssh_no_token_files(tmp_path, capsys):
+    registration = tmp_path / "registration.json"
+    record = {"host_id": "urn:uuid:123", "issuer": win.sub.ISSUER, "client_id": "client",
+              "subject": "subject", "access_token": "access-secret", "refresh_token": "refresh-secret",
+              "id_token": "id-secret", "scopes": list(win.sub.REQUIRED)}
+    with patch.object(win.sub, "authorize", return_value=record), \
+         patch.object(win.MemorySession, "models", return_value=["test-model"]), \
+         patch.object(win.MemorySession, "smoke_test", return_value={"ok": True, "model": "test-model", "latency_ms": 100}) as test, \
+         patch.object(win.MemorySession, "sign_out") as revoke, patch.object(win, "ssh") as ssh:
+        win.standalone(registration_path=registration)
+    ssh.assert_not_called()
+    revoke.assert_called_once()
+    test.assert_called_once_with("test-model")
+    assert "JARVIS_OK" in capsys.readouterr().out
+    assert set(json.loads(registration.read_text())) == {"host_id", "issuer", "client_id", "subject"}
+    assert "secret" not in registration.read_text()
+
+
+def test_standalone_revokes_on_inference_failure(tmp_path):
+    record = {"host_id": "urn:uuid:123", "issuer": win.sub.ISSUER, "client_id": "client",
+              "subject": "subject", "refresh_token": "secret"}
+    with patch.object(win.sub, "authorize", return_value=record), \
+         patch.object(win.MemorySession, "models", return_value=["test-model"]), \
+         patch.object(win.MemorySession, "smoke_test", side_effect=win.sub.SubscriptionError("failed")), \
+         patch.object(win.MemorySession, "sign_out") as revoke:
+        with pytest.raises(win.sub.SubscriptionError, match="failed"):
+            win.standalone(registration_path=tmp_path / "registration.json")
+    revoke.assert_called_once()
+
+
+def test_memory_signout_clears_even_if_revocation_fails():
+    record = {"refresh_token": "secret", "client_id": "client", "access_token": "secret"}
+    session = win.MemorySession(record)
+    with patch.object(win.sub, "_client"), patch.object(win.sub, "_request", side_effect=win.sub.SubscriptionError("unavailable")):
+        with pytest.raises(win.sub.SubscriptionError):
+            session.sign_out()
+    assert record == {}
