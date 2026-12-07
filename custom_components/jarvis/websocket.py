@@ -2539,6 +2539,11 @@ async def _configured_providers(hass: HomeAssistant, entry) -> list[str]:
         custom_config["llm_base_url"] = _runtime_opt(hass, entry, "llm_base_url", "")
     if resolve_provider_base_url(custom_config, "custom"):
         out.append("custom")
+    from .chatgpt_subscription import Session
+    from .paths import config_path
+    session = Session(config_path(".storage", "jarvis_chatgpt", hass=hass))
+    if await hass.async_add_executor_job(session.configured):
+        out.append("chatgpt_subscription")
     for provider, field in PROVIDER_API_KEY_FIELDS.items():
         if provider in out:
             continue
@@ -2592,6 +2597,11 @@ async def _fetch_models(hass, provider: str, api_key: str, base_url: str) -> lis
     normalise to a list of strings.
     """
     provider = (provider or "").lower()
+    if provider == "chatgpt_subscription":
+        from .chatgpt_subscription import Session
+        from .paths import config_path
+        session = Session(config_path(".storage", "jarvis_chatgpt", hass=hass))
+        return await hass.async_add_executor_job(session.models)
     if provider == "gemini":
         return await hass.async_add_executor_job(_fetch_gemini_models, api_key)
 
