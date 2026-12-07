@@ -1543,9 +1543,47 @@ class AnthropicProvider(LLMProvider):
 
 # ─── Registry ────────────────────────────────────────────────────────────────
 
+class ChatGPTSubscriptionProvider(LLMProvider):
+    """Experimental official ChatGPT plan usage, not API-key billing."""
+    name = "chatgpt_subscription"
+
+    def __init__(self, api_key: str, model: str, base_url: Optional[str] = None):
+        from .chatgpt_subscription import Session, SubscriptionError
+        from .paths import config_path
+
+        if api_key or base_url:
+            raise SubscriptionError("Subscription provider accepts neither API keys nor custom URLs")
+        super().__init__("", model, None)
+        self._session = Session(config_path(".storage", "jarvis_chatgpt"))
+
+    def chat(self, messages, tools=None, max_tokens=512, temperature=0.7,
+             model_override=None, thinking=None, run_state=None):
+        from .chatgpt_subscription import build_request, parse_result
+        import time
+        from types import SimpleNamespace
+
+        model = model_override or self.model
+        started = time.perf_counter()
+        # Plan-usage preview explicitly disallows temperature and output-token
+        # limits. Full history is supplied; no persistent server state.
+        response = self._session.respond(build_request(model, messages, tools))
+        result = parse_result(response, tools)
+        _log_call_latency(self.name, model, time.perf_counter() - started, bool(tools))
+        usage = response.get("usage")
+        if isinstance(usage, dict):
+            cached = usage.get("input_tokens_details") or {}
+            _record_usage_shadow(SimpleNamespace(usage=SimpleNamespace(
+                input_tokens=usage.get("input_tokens", 0),
+                output_tokens=usage.get("output_tokens", 0),
+                prompt_tokens_details=SimpleNamespace(cached_tokens=cached.get("cached_tokens", 0)),
+            )), self.name, model, tier=self.tier)
+        return result
+
+
 PROVIDERS = {
     "groq":      GroqProvider,
     "openai":    OpenAIProvider,
+    "chatgpt_subscription": ChatGPTSubscriptionProvider,
     "ollama":    OllamaProvider,    # Ollama's OpenAI-compatible API, tuned local
     "gemini":    GeminiProvider,    # Google GenAI SDK / native Interactions API
     "custom":    OpenAIProvider,    # Any OpenAI-compatible endpoint
@@ -1614,6 +1652,9 @@ def create_provider(
     try:
         return cls(api_key=api_key, model=model, base_url=base_url)
     except Exception as exc:
+        if provider_name == "chatgpt_subscription":
+            # Fail closed: never route a subscription request to a paid API.
+            raise
         _LOGGER.error(
             "Failed to create provider '%s' (%s). Falling back to Groq.",
             provider_name, exc,
