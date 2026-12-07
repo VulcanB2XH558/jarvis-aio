@@ -190,6 +190,36 @@ def _available_llm_api_options(hass) -> list:
     return opts
 
 
+async def _subscription_pairing_form(flow):
+    """Show a fresh one-time code only from the admin-managed config flow."""
+    from .subscription_pairing import async_begin, Pairing, STATE_KEY
+    from .chatgpt_subscription import SubscriptionError
+    import time
+
+    info = getattr(flow, "_subscription_pair_info", None)
+    current = flow.hass.data.get(STATE_KEY)
+    if not info or not isinstance(current, Pairing) or current.consumed or time.monotonic() >= current.expires or current.digest != info.get("_digest"):
+        try:
+            info = await async_begin(flow.hass)
+            info["_digest"] = flow.hass.data[STATE_KEY].digest
+            flow._subscription_pair_info = info
+        except SubscriptionError:
+            return flow.async_show_form(
+                step_id="chatgpt_subscription", data_schema=vol.Schema({}),
+                description_placeholders={"pairing": "HTTPS pairing unavailable. Use the documented SSH helper and submit to retry."},
+                errors={"base": "subscription_auth"},
+            )
+    note = ("On a trusted HTTPS connection, run the JARVIS desktop pairing helper. "
+            f"URL: {info['url']}\\nOne-time code: {info['code']}\\n"
+            "The code expires after 10 minutes. The helper signs in through OpenAI, "
+            "tests one fixed prompt against your subscription, then transfers the session securely. "
+            "Return here and submit after success. No API key or restart is needed.")
+    return flow.async_show_form(
+        step_id="chatgpt_subscription", data_schema=vol.Schema({}),
+        description_placeholders={"pairing": note},
+    )
+
+
 class JarvisConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle JARVIS config flow — auto-imports an existing runtime config."""
 
@@ -264,10 +294,7 @@ class JarvisConfigFlow(ConfigFlow, domain=DOMAIN):
         if models:
             self._provider_keys["chatgpt_subscription"] = {}
             return await self.async_step_provider_menu()
-        return self.async_show_form(
-            step_id="chatgpt_subscription", data_schema=vol.Schema({}),
-            errors={"base": "subscription_auth"},
-        )
+        return await _subscription_pairing_form(self)
 
     async def async_step_anthropic(self, user_input: dict[str, Any] | None = None) -> dict:
         return await self._async_step_simple_key("anthropic", user_input)
@@ -672,10 +699,7 @@ class JarvisOptionsFlow(OptionsFlow):
         """Validate imported session before selecting it in Core."""
         if await _fetch_available_models(self.hass, "chatgpt_subscription"):
             return await self.async_step_llm()
-        return self.async_show_form(
-            step_id="chatgpt_subscription", data_schema=vol.Schema({}),
-            errors={"base": "subscription_auth"},
-        )
+        return await _subscription_pairing_form(self)
 
     async def async_step_anthropic(self, user_input: dict[str, Any] | None = None) -> dict:
         return await self._async_step_simple_key("anthropic", user_input)
