@@ -10,6 +10,9 @@ import argparse
 import hashlib
 import importlib.util
 import json
+import os
+import tempfile
+import time
 from pathlib import Path
 import re
 import subprocess
@@ -123,11 +126,119 @@ def setup(target, port):
     print("Session transferred. Restart Home Assistant, then use the JARVIS AI Models connection test.")
 
 
+class MemorySession(sub.Session):
+    """Reuse the real transport, but never write OAuth credentials to disk."""
+
+    def __init__(self, record):
+        self.record = record
+
+    def token(self):
+        if not sub.REQUIRED.issubset(self.record["scopes"]):
+            raise sub.SubscriptionError("ChatGPT plan permission required")
+        if self.record["expires_at"] <= time.time() + 90:
+            with sub._client() as client:
+                data = sub._request(client, "POST", sub.TOKEN, data={
+                    "grant_type": "refresh_token", "client_id": self.record["client_id"],
+                    "refresh_token": self.record["refresh_token"], "resource": sub.RESOURCE,
+                })
+                self.record.update(sub._tokens(data, self.record))
+        return self.record["access_token"]
+
+    def sign_out(self):
+        revoked = False
+        try:
+            with sub._client() as client:
+                discovery = sub._request(client, "GET", sub.ISSUER + "/.well-known/openid-configuration")
+                uri = discovery.get("revocation_endpoint", "")
+                parsed = sub.urlsplit(uri)
+                if parsed.scheme != "https" or parsed.netloc != "auth.openai.com":
+                    raise sub.SubscriptionError("Untrusted revocation endpoint")
+                response = client.post(uri, data={
+                    "token": self.record["refresh_token"], "token_type_hint": "refresh_token",
+                    "client_id": self.record["client_id"],
+                })
+                revoked = response.status_code == 200
+        finally:
+            self.record.clear()
+        if not revoked:
+            raise sub.SubscriptionError("Remote revocation unconfirmed")
+
+
+def _save_registration(path, record):
+    # Only non-secret host and account/client identifiers. No tokens or email.
+    keys = ("host_id", "issuer", "client_id", "subject")
+    safe = {key: record[key] for key in keys if key in record}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=".registration-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as file:
+            json.dump(safe, file)
+        os.replace(name, path)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
+
+
+def standalone(model=None, registration_path=None):
+    """Browser-local test: no SSH, HA, API key, or persistent token files."""
+    path = registration_path or (
+        Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local" / "share")
+        / "JARVIS" / "subscription-test" / "registration.json"
+    )
+    path = Path(path)
+    stored = _json(path.read_bytes()) if path.exists() else {}
+    host = stored.get("host_id") or "urn:uuid:" + str(uuid.uuid4())
+    previous = stored if stored.get("client_id") else None
+    _save_registration(path, {"host_id": host, "issuer": sub.ISSUER, **(previous or {})})
+    print("[1/3] Opening OpenAI sign-in in your browser.", flush=True)
+    record = sub.authorize(host, previous)
+    session = MemorySession(record)
+    try:
+        _save_registration(path, record)
+        print("[1/3] PASS: account and plan permission validated.", flush=True)
+        print("[2/3] Retrieving account model catalog.", flush=True)
+        models = session.models()
+        if not models:
+            raise sub.SubscriptionError("No eligible models returned")
+        print("[2/3] PASS: available models: " + ", ".join(json.dumps(m) for m in models), flush=True)
+        chosen = model or models[0]
+        if chosen not in models:
+            raise sub.SubscriptionError("Requested model not available")
+        print("[3/3] Sending one fixed prompt using ChatGPT plan permission.", flush=True)
+        result = session.smoke_test(chosen)
+        print("[3/3] PASS: JARVIS_OK", flush=True)
+        print(json.dumps(result), flush=True)
+    finally:
+        try:
+            session.sign_out()
+            print("Temporary session revoked. No OAuth tokens saved locally.", flush=True)
+        except Exception:
+            print("Local tokens cleared; remote revocation unconfirmed. Disconnect JARVIS in ChatGPT Settings.", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("host", help="SSH destination, e.g. root@homeassistant.local")
+    parser.add_argument("host", nargs="?", help="SSH destination, e.g. root@homeassistant.local")
+    parser.add_argument("--standalone", action="store_true", help="Test locally without Home Assistant or SSH")
+    parser.add_argument("--model", help="Optional model slug for standalone test")
     parser.add_argument("--port", type=int, default=22)
     args = parser.parse_args()
+    if args.standalone:
+        if args.host:
+            parser.error("--standalone does not take an SSH destination")
+        print("This test uses one real ChatGPT plan request and does not contact Home Assistant.")
+        print("Check ChatGPT Settings > Usage and disable app credit spending if you do not want it.")
+        if input("Continue with ChatGPT? [y/N] ").strip().lower() != "y":
+            return
+        try:
+            standalone(args.model)
+        except sub.SubscriptionError as exc:
+            parser.exit(1, "FAIL: " + str(exc) + "\n")
+        except Exception as exc:
+            parser.exit(1, "FAIL: " + type(exc).__name__ + " (details withheld to protect credentials)\n")
+        return
+    if not args.host or args.model:
+        parser.error("Supply an SSH destination, or use --standalone")
     print("Use a trusted SSH endpoint exposing the HA /config directory.")
     print("Stop the HA Core/runtime first (not the SSH add-on); verify its host key.")
     if input("Continue with ChatGPT and transfer this account session? [y/N] ").strip().lower() != "y":
