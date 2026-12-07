@@ -851,7 +851,8 @@ class JarvisAgent(conversation.ConversationEntity):
         except Exception:
             _lang_scope = _ctxlib.nullcontext()
 
-        with _scope, _lang_scope:
+        from .subscription_policy import interactive as _subscription_interactive
+        with _scope, _lang_scope, _subscription_interactive():
             try:
                 return await self._handle_message_impl(user_input, chat_log)
             except Exception:
