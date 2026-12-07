@@ -41,6 +41,7 @@ from .const import (
 )
 from .audio_routing import reply_targets
 from .database import save_message
+from .subscription_policy import async_inference_job
 from .llm_provider import create_provider
 from .presence import presence_context_string
 from .tts_helper import resolve_tts_entity, async_announce
@@ -735,7 +736,7 @@ class JarvisAgent(conversation.ConversationEntity):
     ) -> str:
         """LLM → execute HA tools → feed results back → repeat until text."""
         if hass_api is None or not hass_api.tools:
-            return await self.hass.async_add_executor_job(
+            return await async_inference_job(self.hass, 
                 self._llm_text, messages, persona
             )
 
@@ -754,7 +755,7 @@ class JarvisAgent(conversation.ConversationEntity):
         working = list(messages)
         llm_run_state: dict[str, Any] = {}
         for _ in range(MAX_ITERS):
-            result = await self.hass.async_add_executor_job(
+            result = await async_inference_job(self.hass, 
                 self._llm_with_tools, working, persona, tools, llm_run_state
             )
             if result["type"] == "text":
@@ -807,7 +808,7 @@ class JarvisAgent(conversation.ConversationEntity):
 
         # Max iterations — ask for a plain summary of what was done
         working.append({"role": "user", "content": "Briefly summarise what you have done."})
-        return await self.hass.async_add_executor_job(
+        return await async_inference_job(self.hass, 
             self._llm_text, working, persona, llm_run_state
         )
 
