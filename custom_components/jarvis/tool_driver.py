@@ -38,6 +38,7 @@ import logging
 import re
 from typing import Any, Optional
 
+from .subscription_policy import async_inference_job
 _LOGGER = logging.getLogger(__name__)
 
 # How many model turns an agentic loop gets before it gives up. Shared default;
@@ -216,7 +217,7 @@ async def _probe_tools(hass, client) -> bool:
             ],
             tools=[_PROBE_TOOL], max_tokens=64, temperature=0.0)
     try:
-        res = await hass.async_add_executor_job(_call)
+        res = await async_inference_job(hass, _call)
     except Exception as exc:
         _LOGGER.debug("tool-support probe failed (%s) — assuming no tools", exc)
         return False
@@ -383,7 +384,7 @@ async def _run_native(hass, client, *, tools, handlers, max_steps, temperature,
                 kw["run_state"] = run_state
             return client.chat(**kw)
         try:
-            res = await hass.async_add_executor_job(_call)
+            res = await async_inference_job(hass, _call)
         except Exception as exc:
             return {"done": None, "text": "", "used": "native",
                     "steps": step + 1, "error": str(exc)}
@@ -457,7 +458,7 @@ async def _run_json(hass, client, *, tools, handlers, max_steps, temperature,
     async def _ask():
         def _call():
             return client.chat(messages=messages, max_tokens=max_tokens, temperature=temp)
-        return await hass.async_add_executor_job(_call)
+        return await async_inference_job(hass, _call)
 
     for step in range(max_steps):
         try:
