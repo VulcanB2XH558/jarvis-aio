@@ -7,6 +7,7 @@
         "menu_options": {
           "groq": "Groq",
           "openai": "OpenAI",
+          "chatgpt_subscription": "ChatGPT Subscription (experimental)",
           "anthropic": "Anthropic",
           "gemini": "Gemini",
           "custom": "Custom (OpenAI-compatible)",
@@ -19,6 +20,10 @@
         "data": {
           "api_key": "Groq API key"
         }
+      },
+      "chatgpt_subscription": {
+        "title": "JARVIS — ChatGPT Subscription (experimental)",
+        "description": "Complete the browser sign-in and protected session transfer described in docs/chatgpt-subscription.md first. Eligible inference uses your ChatGPT plan allowance; no API key is needed. Submit to check the session and discover available models."
       },
       "openai": {
         "title": "JARVIS — OpenAI",
@@ -99,6 +104,7 @@
         "menu_options": {
           "groq": "Groq",
           "openai": "OpenAI",
+          "chatgpt_subscription": "ChatGPT Subscription (experimental)",
           "anthropic": "Anthropic",
           "gemini": "Gemini",
           "custom": "Custom (OpenAI-compatible)",
@@ -111,6 +117,10 @@
         "data": {
           "api_key": "Groq API key"
         }
+      },
+      "chatgpt_subscription": {
+        "title": "JARVIS — ChatGPT Subscription (experimental)",
+        "description": "Complete the browser sign-in and protected session transfer described in docs/chatgpt-subscription.md first. Eligible inference uses your ChatGPT plan allowance; no API key is needed. Submit to check the session and discover available models."
       },
       "openai": {
         "title": "JARVIS — OpenAI",
