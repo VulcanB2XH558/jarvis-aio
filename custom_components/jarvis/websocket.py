@@ -69,6 +69,7 @@ def async_register(hass: HomeAssistant) -> None:
         websocket_api.async_register_command(hass, ws_run_analysis)
         websocket_api.async_register_command(hass, ws_get_calibration)
         websocket_api.async_register_command(hass, ws_list_models)
+        websocket_api.async_register_command(hass, ws_chatgpt_subscription_test)
         websocket_api.async_register_command(hass, ws_suggestion_action)
         websocket_api.async_register_command(hass, ws_compose_automation)
         websocket_api.async_register_command(hass, ws_goal_action)
@@ -2257,6 +2258,7 @@ async def ws_compute_camera_coverage(
     # list/dict are accepted so area/entity multi-selects (e.g. bedroom_areas,
     # lab_areas) can be saved as real JSON values rather than only scalars.
     vol.Required("value"): vol.Any(bool, str, int, float, list, dict, None),
+    vol.Optional("subscription_model"): str,
 })
 @websocket_api.async_response
 async def ws_update_config(
@@ -2295,6 +2297,19 @@ async def ws_update_config(
             return
         rc = data.setdefault("runtime_config", {})
         updates = {key: value}
+        if key.endswith("_provider") and value == "chatgpt_subscription":
+            model_key = {"llm_provider": "model", "fast_provider": "fast_model",
+                         "classifier_provider": "classifier_model",
+                         "reasoning_provider": "reasoning_model",
+                         "review_provider": "review_model"}.get(key)
+            if not model_key:
+                connection.send_error(msg["id"], "invalid_provider", "Subscription vision roles are not validated")
+                return
+            selected = msg.get("subscription_model")
+            if not selected or selected not in await _fetch_models(hass, value, "", ""):
+                connection.send_error(msg["id"], "invalid_model", "Select an available ChatGPT subscription model")
+                return
+            updates[model_key] = selected
         if key in {"review_provider", "review_model"} and value not in (None, ""):
             updates["review_enabled"] = True
         rc.update(updates)
@@ -2673,6 +2688,36 @@ def _fetch_gemini_models(api_key: str) -> list[str]:
             models.append(name)
     return sorted(set(models))
 
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required("type"): "jarvis/chatgpt_subscription_test",
+    vol.Optional("model"): str,
+})
+@websocket_api.async_response
+async def ws_chatgpt_subscription_test(hass: HomeAssistant, connection, msg) -> None:
+    """Explicit admin-only test: fixed prompt, no HA entities or tools."""
+    import time
+    from .chatgpt_subscription import Session, SubscriptionError
+    from .paths import config_path
+
+    state = hass.data.setdefault(DOMAIN, {})
+    now = time.monotonic()
+    if state.get("_subscription_test_running") or now - state.get("_subscription_test_last", -60) < 15:
+        connection.send_error(msg["id"], "busy", "Connection test is running or cooling down")
+        return
+    state["_subscription_test_running"] = True
+    state["_subscription_test_last"] = now
+    try:
+        session = Session(config_path(".storage", "jarvis_chatgpt", hass=hass))
+        result = await hass.async_add_executor_job(session.smoke_test, msg.get("model"))
+        connection.send_result(msg["id"], result)
+    except SubscriptionError as exc:
+        connection.send_error(msg["id"], "subscription_test_failed", str(exc))
+    except Exception:
+        connection.send_error(msg["id"], "subscription_test_failed", "Connection test failed")
+    finally:
+        state["_subscription_test_running"] = False
 
 @websocket_api.require_admin
 @websocket_api.websocket_command({
