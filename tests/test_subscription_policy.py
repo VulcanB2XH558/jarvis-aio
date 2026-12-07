@@ -136,3 +136,30 @@ def test_ha_executor_preserves_interactive_scope_without_leaking(tmp_path):
         assert policy.status(ledger, {})["background_used"] == 0
 
     asyncio.run(scenario())
+
+
+def test_camera_executor_preserves_manual_request_and_blocks_background(tmp_path, monkeypatch):
+    import asyncio
+    from jc import camera
+
+    class FakeHass:
+        def async_add_executor_job(self, target, *args):
+            return asyncio.get_running_loop().run_in_executor(None, target, *args)
+
+    class FakeCameraProvider:
+        def chat(self, **kwargs):
+            policy.reserve(tmp_path / "budget.json", {}, background=not policy.is_interactive())
+            return {"text": "synthetic camera observation"}
+
+    async def scenario():
+        monkeypatch.setattr(camera, "_VISION_SEMAPHORE", asyncio.Semaphore(2))
+        hass, provider = FakeHass(), FakeCameraProvider()
+        with policy.interactive():
+            result = await camera._capped_camera_chat(hass, provider, messages=[])
+            assert result["text"] == "synthetic camera observation"
+        with pytest.raises(sub.SubscriptionError, match="background requests disabled"):
+            await camera._capped_camera_chat(hass, provider, messages=[])
+        assert policy.status(tmp_path / "budget.json", {})["used"] == 1
+        assert policy.status(tmp_path / "budget.json", {})["background_used"] == 0
+
+    asyncio.run(scenario())
