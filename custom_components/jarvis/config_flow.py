@@ -198,7 +198,7 @@ async def _subscription_pairing_form(flow):
 
     info = getattr(flow, "_subscription_pair_info", None)
     current = flow.hass.data.get(STATE_KEY)
-    if not info or not isinstance(current, Pairing) or current.consumed or time.monotonic() >= current.expires or current.digest != info.get("_digest"):
+    if not info or not isinstance(current, Pairing) or current.cancelled or current.consumed or time.monotonic() >= current.expires or current.digest != info.get("_digest"):
         try:
             info = await async_begin(flow.hass)
             info["_digest"] = flow.hass.data[STATE_KEY].digest
@@ -210,9 +210,9 @@ async def _subscription_pairing_form(flow):
                 errors={"base": "subscription_auth"},
             )
     note = ("On a trusted HTTPS connection, run the JARVIS desktop pairing helper. "
-            f"URL: {info['url']}\\nOne-time code: {info['code']}\\n"
+            f"URL: {info['url']}\n\nOne-time code: {info['code']}\n\n"
             "The code expires after 10 minutes. The helper signs in through OpenAI, "
-            "tests one fixed prompt against your subscription, then transfers the session securely. "
+            "transfers the session securely, and tests one fixed prompt against your subscription. "
             "Return here and submit after success. No API key or restart is needed.")
     return flow.async_show_form(
         step_id="chatgpt_subscription", data_schema=vol.Schema({}),
