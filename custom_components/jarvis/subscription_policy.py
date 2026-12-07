@@ -65,6 +65,17 @@ def is_interactive():
     return _INTERACTIVE.get()
 
 
+async def async_inference_job(hass, target, *args):
+    """Preserve the calling task's context across HA's executor boundary.
+
+    A fresh context for every invocation keeps user-initiated inference distinct
+    from background jobs. This does not grant interactive status to callers that
+    do not already have it, and preserves correlation IDs for telemetry.
+    """
+    context = contextvars.copy_context()
+    return await hass.async_add_executor_job(context.run, target, *args)
+
+
 def _limit(config, key, default, maximum):
     try:
         value = int(config.get(key, default))
