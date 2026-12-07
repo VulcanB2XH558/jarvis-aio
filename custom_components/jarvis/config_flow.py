@@ -266,7 +266,7 @@ class JarvisConfigFlow(ConfigFlow, domain=DOMAIN):
             return await self.async_step_provider_menu()
         return self.async_show_form(
             step_id="chatgpt_subscription", data_schema=vol.Schema({}),
-            errors={"base": "invalid_auth"},
+            errors={"base": "subscription_auth"},
         )
 
     async def async_step_anthropic(self, user_input: dict[str, Any] | None = None) -> dict:
@@ -674,7 +674,7 @@ class JarvisOptionsFlow(OptionsFlow):
             return await self.async_step_llm()
         return self.async_show_form(
             step_id="chatgpt_subscription", data_schema=vol.Schema({}),
-            errors={"base": "invalid_auth"},
+            errors={"base": "subscription_auth"},
         )
 
     async def async_step_anthropic(self, user_input: dict[str, Any] | None = None) -> dict:
