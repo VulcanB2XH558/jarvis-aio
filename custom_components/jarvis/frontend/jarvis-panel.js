@@ -6420,7 +6420,7 @@ dotLabel.textContent = lightBtn.classList.contains("adl")
         <div class="model-hint" style="margin-top:12px">
           <strong>ChatGPT Subscription (experimental)</strong> · ${(d.config?.configured_providers || []).includes('chatgpt_subscription') ? 'Session present — test before use' : 'Not connected'}.
           Uses your eligible ChatGPT plan allowance. Eight model IDs passed the synthetic vision test; real camera and autonomous operation remain unvalidated.
-          <a href="https://github.com/VulcanB2XH558/jarvis-aio/blob/feature/chatgpt-subscription/docs/chatgpt-subscription.md" target="_blank" rel="noopener noreferrer">Windows setup guide</a> ·
+          <a href="https://github.com/VulcanB2XH558/jarvis-aio/blob/main/docs/chatgpt-subscription.md" target="_blank" rel="noopener noreferrer">Windows setup guide</a> ·
           <a href="https://chatgpt.com/#settings/usage" target="_blank" rel="noopener noreferrer">Manage ChatGPT usage</a>
           ${this._hass?.user?.is_admin && (d.config?.configured_providers || []).includes('chatgpt_subscription') ? '<button type="button" class="toggle-btn subscription-test">TEST CONNECTION</button><span class="subscription-test-status" role="status" aria-live="polite"></span>' : ''}
         </div>
@@ -6436,7 +6436,7 @@ dotLabel.textContent = lightBtn.classList.contains("adl")
           </div>
           <button type="button" class="toggle-btn subscription-preset" ${(d.config?.configured_providers || []).includes('chatgpt_subscription') ? '' : 'disabled'}>OPTIMISED CHATGPT SUBSCRIPTION</button>
           <div>Preset uses Terra for Main Agent and Reasoning, Luna for Fast Chat, Classifier and Vision. Background requests remain off until explicitly enabled. Limits are local safety ceilings, not OpenAI's remaining allowance.</div>
-          <div>If the session expires or is rejected, repeat the <a href="https://github.com/VulcanB2XH558/jarvis-aio/blob/feature/chatgpt-subscription/docs/chatgpt-subscription.md" target="_blank" rel="noopener noreferrer">Windows sign-in procedure</a> and then run Test Connection.</div>
+          <div>If the session expires or is rejected, repeat the <a href="https://github.com/VulcanB2XH558/jarvis-aio/blob/main/docs/chatgpt-subscription.md" target="_blank" rel="noopener noreferrer">Windows sign-in procedure</a> and then run Test Connection.</div>
         </div>` : ''}
         <div class="ctx-size-row" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line);display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
           <span style="font-family:var(--font-mono);font-size:10px;color:var(--text-dim);letter-spacing:0.04em;">PROMPT SIZE \u00b7 entity names per type</span>

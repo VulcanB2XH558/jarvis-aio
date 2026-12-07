@@ -1,6 +1,10 @@
-# JARVIS ChatGPT Subscription beta — 9.213.1-beta.4
+# JARVIS ChatGPT Subscription — 9.213.1
 
 Experimental fork of JARVIS 9.213.0; not an upstream release. The user's standalone Windows benchmark demonstrated successful live OAuth, refresh-token rotation, post-refresh inference, all eight models, multi-turn history, simulated read-only tools and synthetic PNG vision. The benchmark is narrow and does not establish safe autonomous device control or live camera reliability.
+
+## Stable fork release (based on beta 4)
+
+This release retains beta.4 functionality and the existing SSH authentication helper. It does not include beta.5 HTTPS pairing. Existing beta.4 installations can upgrade without repeating sign-in. Select the stable release in HACS and turn off prerelease selection. This is a stable fork version label, not upstream approval or a guarantee of safety.
 
 ## Beta 4 changes
 
@@ -28,7 +32,7 @@ Existing beta 1 installations can redownload beta 2 and restart HA without reaut
 ## HACS installation
 
 1. Open HACS > menu > Custom repositories. Add `https://github.com/VulcanB2XH558/jarvis-aio` as type Integration.
-2. Open the fork repository, choose Download/Redownload, enable beta versions if needed, and explicitly choose `v9.213.1-beta.4`. Do not select the default branch (it is unchanged upstream code). If unavailable, use the manual route; do not choose an unrelated upstream version.
+2. Open the fork repository, choose Download/Redownload, enable beta versions if needed, and explicitly choose `v9.213.1`. Do not select the default branch (it is unchanged upstream code). If unavailable, use the manual route; do not choose an unrelated upstream version.
 3. Restart Home Assistant. Verify startup logs, the existing integration entry, and Settings > AI Models. If HACS cannot manage two repositories for the same domain, do not try to force it: use the manual procedure.
 
 ## Manual code-only installation
