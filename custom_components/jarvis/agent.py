@@ -4132,6 +4132,8 @@ async def _create_provider_with_fallback(
             pass
         return _primary
     except Exception as exc:
+        if provider_name == "chatgpt_subscription":
+            raise
         _LOGGER.warning(
             "Primary provider '%s' failed: %s — trying reasoning tier fallback",
             provider_name, exc,
@@ -5726,6 +5728,10 @@ async def run_agent(
                     pass
                 continue
             else:
+                if getattr(client, "name", "") == "chatgpt_subscription" or provider_name == "chatgpt_subscription":
+                    _LOGGER.warning("Subscription request stopped: %s", exc)
+                    return ("My ChatGPT subscription request could not complete. "
+                            "Check JARVIS AI Models for connection and allowance status.")
                 # Genuine call failure (unreachable / 5xx / bad model / etc.)
                 # — try the fallback. v6.47.1: the fallback is the REASONING
                 # TIER (its own provider+model), not the same model replayed
