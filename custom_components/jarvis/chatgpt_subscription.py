@@ -164,11 +164,13 @@ def _callback(query, state, previous):
     return issued, get("code")
 
 
-def authorize(host, previous=None):
+def authorize(host, previous=None, *, pairing_nonce=None):
     """Complete browser-local OAuth; return validated credentials in memory."""
     if previous and (previous.get("host_id") != host or previous.get("issuer") != ISSUER):
         raise SubscriptionError("Saved registration does not match this host")
     state, nonce, verifier = (secrets.token_urlsafe(48) for _ in range(3))
+    if pairing_nonce is not None:
+        nonce = pairing_nonce
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
     result = []
 
@@ -291,6 +293,10 @@ class Session:
             return updated["access_token"]
 
     def models(self):
+        with _locked(self.directory / 'operation'):
+            return self._models_unlocked()
+
+    def _models_unlocked(self):
         with _client() as client:
             data = _request(client, "GET", RESOURCE + "/models",
                             headers={"Authorization": "Bearer " + self.token()})
@@ -305,6 +311,10 @@ class Session:
                 _private_write(self.path, dict(record, expires_at=0))
 
     def respond(self, body):
+        with _locked(self.directory / 'operation'):
+            return self._respond_unlocked(body)
+
+    def _respond_unlocked(self, body):
         body = dict(body, store=False, stream=True)
         token = self.token()
         try:
@@ -341,6 +351,10 @@ class Session:
 
     def sign_out(self):
         """Stop local use even if remote revocation is unavailable; keep registration."""
+        with _locked(self.directory / "operation"):
+            return self._sign_out_unlocked()
+
+    def _sign_out_unlocked(self):
         with _locked(self.path):
             record = _private_read(self.path)
             if record.get("signed_out"):
