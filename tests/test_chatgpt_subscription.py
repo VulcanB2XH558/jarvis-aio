@@ -64,11 +64,13 @@ def test_reject_unknown_tool():
                                        "call_id": "call_3", "arguments": "{}"}]}, [])
 
 
-def test_provider_chat_uses_subscription_transport():
+def test_provider_chat_uses_subscription_transport(tmp_path):
     provider = ChatGPTSubscriptionProvider("", "test")
     result = {"status": "completed", "output": [{"type": "message", "content":
                [{"type": "output_text", "text": "Hello"}]}]}
-    with patch.object(provider._session, "respond", return_value=result) as respond:
+    from jc import subscription_policy as policy, jarvis_config
+    provider._session = sub.Session(tmp_path)
+    with policy.interactive(), patch.object(jarvis_config, "get_all", return_value={}), patch.object(provider._session, "respond", return_value=result) as respond:
         answer = provider.chat([{"role": "user", "content": "hello"}], max_tokens=16, temperature=0.2)
     assert answer["text"] == "Hello"
     assert respond.call_args.args[0] == {
@@ -200,3 +202,12 @@ def test_live_smoke_requires_expected_output(tmp_path):
             session, "respond", return_value=completed):
         with pytest.raises(sub.SubscriptionError, match="expected text"):
             session.smoke_test()
+
+
+
+def test_rejected_access_invalidates_only_matching_token(tmp_path):
+    session = _saved_session(tmp_path)
+    session.invalidate_access("different-token")
+    assert sub._private_read(session.path)["expires_at"] > time.time()
+    session.invalidate_access("fake-token")
+    assert sub._private_read(session.path)["expires_at"] == 0
