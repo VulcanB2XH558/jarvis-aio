@@ -6420,11 +6420,27 @@ dotLabel.textContent = lightBtn.classList.contains("adl")
         <div class="model-hint" style="margin-top:12px">
           <strong>ChatGPT Subscription (experimental)</strong> · ${(d.config?.configured_providers || []).includes('chatgpt_subscription') ? 'Session present — test before use' : 'Not connected'}.
           Uses your eligible ChatGPT plan allowance. Eight model IDs passed the synthetic vision test; real camera and autonomous operation remain unvalidated.
-          <a href="https://github.com/VulcanB2XH558/jarvis-aio/blob/feature/chatgpt-subscription/docs/chatgpt-subscription.md" target="_blank" rel="noopener noreferrer">Windows setup guide</a> ·
+          <a href="https://github.com/VulcanB2XH558/jarvis-aio/blob/feature/chatgpt-subscription/docs/chatgpt-subscription.md" target="_blank" rel="noopener noreferrer">Authentication setup guide</a> ·
           <a href="https://chatgpt.com/#settings/usage" target="_blank" rel="noopener noreferrer">Manage ChatGPT usage</a>
           ${this._hass?.user?.is_admin && (d.config?.configured_providers || []).includes('chatgpt_subscription') ? '<button type="button" class="toggle-btn subscription-test">TEST CONNECTION</button><span class="subscription-test-status" role="status" aria-live="polite"></span>' : ''}
         </div>
         ${this._hass?.user?.is_admin ? `
+        <div class="model-hint subscription-account" style="margin-top:10px;padding:12px;border:1px solid var(--line);border-radius:6px">
+          <strong>ChatGPT account</strong>
+          <div class="subscription-account-status" role="status" aria-live="polite">Checking session…</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">
+            <button type="button" class="toggle-btn subscription-pair">CONNECT / REAUTHORISE</button>
+            <button type="button" class="toggle-btn subscription-refresh">REFRESH STATUS</button>
+            <button type="button" class="toggle-btn subscription-disconnect">DISCONNECT</button>
+            <button type="button" class="toggle-btn subscription-cancel" hidden>CANCEL PAIRING</button>
+          </div>
+          <div class="subscription-pair-info" hidden>
+            <p>Run the <a href="https://github.com/VulcanB2XH558/jarvis-aio/blob/feature/chatgpt-subscription/docs/chatgpt-subscription.md" target="_blank" rel="noopener noreferrer">desktop pairing helper</a> using this trusted HTTPS address and one-time code. One fixed inference test is included. No SSH or restart required.</p>
+            <div class="subscription-pair-url"></div>
+            <input class="subscription-pair-code" readonly aria-label="One-time pairing code" style="width:100%;max-width:380px">
+            <div>Expires in 10 minutes. Keep the code private; refresh status after the helper completes.</div>
+          </div>
+        </div>
         <div class="model-hint subscription-policy" style="margin-top:10px;padding:12px;border:1px solid var(--line);border-radius:6px">
           <strong>Subscription usage protection</strong>
           <div class="subscription-budget-status" role="status" aria-live="polite">Loading local budget…</div>
@@ -8469,6 +8485,51 @@ ${this._renderExcludedEntities(d)}
         } catch (err) { status.textContent = err?.message || "Preset failed"; }
         finally { preset.disabled = false; }
       });
+    }
+    const accountPanel = this.shadowRoot.querySelector(".subscription-account");
+    if (accountPanel && !accountPanel._wired) {
+      accountPanel._wired = true;
+      const status = accountPanel.querySelector(".subscription-account-status");
+      const info = accountPanel.querySelector(".subscription-pair-info");
+      const code = accountPanel.querySelector(".subscription-pair-code");
+      const cancel = accountPanel.querySelector(".subscription-cancel");
+      let busy = false;
+      const hideCode = () => { info.hidden = true; code.value = ""; cancel.hidden = true; };
+      const render = (result) => {
+        status.textContent = result.connected ? "Connected" +
+          (result.email ? " · " + result.email : "") +
+          (result.expires_at ? " · access token expires " + new Date(result.expires_at * 1000).toLocaleString() + " (auto-renewal)" : "")
+          : "Not connected";
+        if (result.warning) status.textContent += " · " + result.warning;
+      };
+      const act = async (action) => {
+        if (busy) return;
+        busy = true;
+        try {
+          const result = await this._hass.callWS({type:"jarvis/chatgpt_subscription_account",action});
+          if (action === "pair") {
+            accountPanel.querySelector(".subscription-pair-url").textContent = result.url;
+            code.value = result.code;
+            info.hidden = false;
+            cancel.hidden = false;
+            status.textContent = "Pairing ready";
+          } else {
+            hideCode();
+            render(result);
+          }
+        } catch (err) {
+          status.textContent = err?.message || "Account operation failed";
+        } finally { busy = false; }
+      };
+      accountPanel.querySelector(".subscription-pair").addEventListener("click", () => {
+        if (window.confirm("Create a temporary pairing code? The helper will use one ChatGPT inference request.")) act("pair");
+      });
+      accountPanel.querySelector(".subscription-refresh").addEventListener("click", () => act("status"));
+      accountPanel.querySelector(".subscription-disconnect").addEventListener("click", () => {
+        if (window.confirm("Disconnect ChatGPT? Subscription model requests will stop until reauthorised.")) act("disconnect");
+      });
+      cancel.addEventListener("click", () => act("cancel"));
+      act("status");
     }
     const subscriptionTest = this.shadowRoot.querySelector(".subscription-test");
     subscriptionTest?.addEventListener("click", async () => {
