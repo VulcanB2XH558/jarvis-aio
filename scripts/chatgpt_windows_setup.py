@@ -132,6 +132,12 @@ class MemorySession(sub.Session):
     def __init__(self, record):
         self.record = record
 
+    def models(self):
+        return self._models_unlocked()
+
+    def respond(self, body):
+        return self._respond_unlocked(body)
+
     def token(self):
         if not sub.REQUIRED.issubset(self.record["scopes"]):
             raise sub.SubscriptionError("ChatGPT plan permission required")
