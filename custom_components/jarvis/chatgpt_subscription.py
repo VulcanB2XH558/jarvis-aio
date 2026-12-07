@@ -297,14 +297,25 @@ class Session:
         return [m["slug"] for m in data.get("models", [])
                 if m.get("visibility") == "list" and isinstance(m.get("slug"), str)]
 
+    def invalidate_access(self, rejected_token):
+        """Force a refresh on the NEXT explicit request; do not replay inference."""
+        with _locked(self.path):
+            record = self._record()
+            if hmac.compare_digest(record["access_token"], rejected_token):
+                _private_write(self.path, dict(record, expires_at=0))
+
     def respond(self, body):
         body = dict(body, store=False, stream=True)
+        token = self.token()
         try:
             with _client() as client, client.stream(
                 "POST", RESOURCE + "/responses", json=body,
-                headers={"Authorization": "Bearer " + self.token(),
+                headers={"Authorization": "Bearer " + token,
                          "Accept": "text/event-stream"}
             ) as response:
+                if response.status_code == 401:
+                    self.invalidate_access(token)
+                    raise SubscriptionError("ChatGPT inference rejected (HTTP 401); run Test Connection or reauthorize")
                 if response.status_code != 200:
                     raise SubscriptionError(f"ChatGPT inference rejected (HTTP {response.status_code})")
                 return completed_response(response.iter_lines())
