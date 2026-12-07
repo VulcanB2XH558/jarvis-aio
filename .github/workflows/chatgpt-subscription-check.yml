@@ -1,0 +1,32 @@
+name: ChatGPT subscription offline checks
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/chatgpt-subscription
+    paths:
+      - 'custom_components/jarvis/chatgpt_subscription.py'
+      - 'custom_components/jarvis/llm_provider.py'
+      - 'custom_components/jarvis/config_flow.py'
+      - 'custom_components/jarvis/const.py'
+      - 'custom_components/jarvis/websocket.py'
+      - 'custom_components/jarvis/strings.json'
+      - 'custom_components/jarvis/translations/en.json'
+      - 'tests/test_chatgpt_subscription.py'
+      - '.github/workflows/chatgpt-subscription-check.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install pytest httpx
+      - run: python -m compileall -q custom_components/jarvis
+      - run: python -m pytest -q tests/test_chatgpt_subscription.py
