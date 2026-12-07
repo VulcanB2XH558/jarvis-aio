@@ -40,7 +40,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install pytest httpx
+      - run: python -m pip install pytest httpx aiohttp
       - run: python -m compileall -q custom_components/jarvis
       - run: python -m pytest -q tests/test_chatgpt_subscription.py tests/test_chatgpt_windows_setup.py tests/test_chatgpt_benchmark.py tests/test_subscription_policy.py
       - uses: actions/setup-node@v4
@@ -79,7 +79,7 @@ jobs:
         run: |
           set -eu
           VERSION=$(python -c 'import json; print(json.load(open("custom_components/jarvis/manifest.json"))["version"])')
-          if [ "$VERSION" != "9.213.1-beta.3" ]; then exit 0; fi
+          if [ "$VERSION" != "9.213.1-beta.4" ]; then exit 0; fi
           TAG="v$VERSION"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Existing immutable beta release retained."
