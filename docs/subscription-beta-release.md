@@ -1,6 +1,13 @@
-# JARVIS ChatGPT Subscription beta — 9.213.1-beta.4
+# JARVIS ChatGPT Subscription beta — 9.213.1-beta.5
 
 Experimental fork of JARVIS 9.213.0; not an upstream release. The user's standalone Windows benchmark demonstrated successful live OAuth, refresh-token rotation, post-refresh inference, all eight models, multi-turn history, simulated read-only tools and synthetic PNG vision. The benchmark is narrow and does not establish safe autonomous device control or live camera reliability.
+
+## Beta 5 changes
+
+- Integrated setup pairing wizard and admin dashboard account management.
+- Windows, macOS and Linux helper uses certificate-verified HTTPS instead of SSH. OpenAI requires a local browser callback; phone-only OAuth is not supported.
+- Candidate account, host, model catalogue and one fixed inference prompt are validated before coordinated session replacement. Existing local budget is preserved; reauthorizing the same registration may independently invalidate prior credentials at OpenAI.
+- No HA Core stop for pairing after the upgrade. See [authentication instructions](chatgpt-subscription.md). Real HA route registration, HTTPS proxy and live account lifecycle remain to be validated.
 
 ## Beta 4 changes
 
@@ -28,7 +35,7 @@ Existing beta 1 installations can redownload beta 2 and restart HA without reaut
 ## HACS installation
 
 1. Open HACS > menu > Custom repositories. Add `https://github.com/VulcanB2XH558/jarvis-aio` as type Integration.
-2. Open the fork repository, choose Download/Redownload, enable beta versions if needed, and explicitly choose `v9.213.1-beta.4`. Do not select the default branch (it is unchanged upstream code). If unavailable, use the manual route; do not choose an unrelated upstream version.
+2. Open the fork repository, choose Download/Redownload, enable beta versions if needed, and explicitly choose `v9.213.1-beta.5`. Do not select the default branch (it is unchanged upstream code). If unavailable, use the manual route; do not choose an unrelated upstream version.
 3. Restart Home Assistant. Verify startup logs, the existing integration entry, and Settings > AI Models. If HACS cannot manage two repositories for the same domain, do not try to force it: use the manual procedure.
 
 ## Manual code-only installation
