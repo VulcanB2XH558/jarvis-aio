@@ -6,6 +6,12 @@ on:
       - feature/chatgpt-subscription
     paths:
       - 'custom_components/jarvis/chatgpt_subscription.py'
+      - 'custom_components/jarvis/subscription_policy.py'
+      - 'custom_components/jarvis/conversation.py'
+      - 'custom_components/jarvis/camera.py'
+      - 'custom_components/jarvis/agent.py'
+      - 'custom_components/jarvis/manifest.json'
+      - 'tests/test_subscription_policy.py'
       - 'custom_components/jarvis/llm_provider.py'
       - 'custom_components/jarvis/config_flow.py'
       - 'custom_components/jarvis/const.py'
@@ -34,7 +40,7 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install pytest httpx
       - run: python -m compileall -q custom_components/jarvis
-      - run: python -m pytest -q tests/test_chatgpt_subscription.py tests/test_chatgpt_windows_setup.py tests/test_chatgpt_benchmark.py
+      - run: python -m pytest -q tests/test_chatgpt_subscription.py tests/test_chatgpt_windows_setup.py tests/test_chatgpt_benchmark.py tests/test_subscription_policy.py
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
