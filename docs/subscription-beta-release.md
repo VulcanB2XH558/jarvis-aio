@@ -1,6 +1,10 @@
-# JARVIS ChatGPT Subscription beta — 9.213.1-beta.3
+# JARVIS ChatGPT Subscription beta — 9.213.1-beta.4
 
 Experimental fork of JARVIS 9.213.0; not an upstream release. The user's standalone Windows benchmark demonstrated successful live OAuth, refresh-token rotation, post-refresh inference, all eight models, multi-turn history, simulated read-only tools and synthetic PNG vision. The benchmark is narrow and does not establish safe autonomous device control or live camera reliability.
+
+## Beta 4 changes
+
+- Carry interactive request context through the camera vision and camera reasoning executor. Manual camera requests originating in chat can use the subscription with background requests disabled. Automatic requests remain subject to the background guard. Live camera validation remains necessary.
 
 ## Beta 3 changes
 
@@ -24,7 +28,7 @@ Existing beta 1 installations can redownload beta 2 and restart HA without reaut
 ## HACS installation
 
 1. Open HACS > menu > Custom repositories. Add `https://github.com/VulcanB2XH558/jarvis-aio` as type Integration.
-2. Open the fork repository, choose Download/Redownload, enable beta versions if needed, and explicitly choose `v9.213.1-beta.3`. Do not select the default branch (it is unchanged upstream code). If unavailable, use the manual route; do not choose an unrelated upstream version.
+2. Open the fork repository, choose Download/Redownload, enable beta versions if needed, and explicitly choose `v9.213.1-beta.4`. Do not select the default branch (it is unchanged upstream code). If unavailable, use the manual route; do not choose an unrelated upstream version.
 3. Restart Home Assistant. Verify startup logs, the existing integration entry, and Settings > AI Models. If HACS cannot manage two repositories for the same domain, do not try to force it: use the manual procedure.
 
 ## Manual code-only installation
