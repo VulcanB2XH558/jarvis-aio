@@ -76,7 +76,7 @@ _RUNTIME_CONFIG_PATH = str(config_path("jarvis", "config.json"))
 # Providers offered in the "add a provider" menu — ollama needs no key, every
 # other one gets its own dedicated credential field (PROVIDER_API_KEY_FIELDS)
 # so configuring one never overwrites another's key.
-_PROVIDER_STEPS = ("groq", "openai", "anthropic", "gemini", "custom", "ollama")
+_PROVIDER_STEPS = ("groq", "openai", "anthropic", "gemini", "custom", "ollama", "chatgpt_subscription")
 
 
 async def _validate_provider_key(hass, provider: str, api_key: str) -> str | None:
@@ -104,6 +104,11 @@ async def _fetch_available_models(hass, provider: str, api_key: str = "", base_u
     except Exception as exc:
         _LOGGER.warning("JARVIS config flow: model list for %s failed: %s", provider, exc)
         return []
+
+
+def _subscription_session(hass=None):
+    from .chatgpt_subscription import Session
+    return Session(config_path(".storage", "jarvis_chatgpt", hass=hass))
 
 
 def _find_config(runtime_config_path: str | None = None, secrets_path: str | None = None) -> dict | None:
@@ -139,6 +144,10 @@ def _find_config(runtime_config_path: str | None = None, secrets_path: str | Non
     local_ok = provider == "ollama" or (
         provider == "custom" and bool(resolve_provider_base_url(data, "custom"))
     )
+    if provider == "chatgpt_subscription":
+        from .chatgpt_subscription import Session
+        directory = Path(runtime_config_path).parent.parent / ".storage" / "jarvis_chatgpt"
+        return data if Session(directory).configured() else None
     return data if (has_secret or has_legacy_secret or local_ok) else None
 
 
@@ -232,6 +241,19 @@ class JarvisConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def async_step_openai(self, user_input: dict[str, Any] | None = None) -> dict:
         return await self._async_step_simple_key("openai", user_input)
+
+    async def async_step_chatgpt_subscription(self, user_input: dict[str, Any] | None = None) -> dict:
+        """Validate an independently authorized subscription session; no tokens in UI."""
+        errors = {}
+        if user_input is not None:
+            models = await _fetch_available_models(self.hass, "chatgpt_subscription")
+            if models:
+                self._provider_keys["chatgpt_subscription"] = {}
+                return await self.async_step_provider_menu()
+            errors["base"] = "invalid_auth"
+        return self.async_show_form(
+            step_id="chatgpt_subscription", data_schema=vol.Schema({}), errors=errors,
+        )
 
     async def async_step_anthropic(self, user_input: dict[str, Any] | None = None) -> dict:
         return await self._async_step_simple_key("anthropic", user_input)
@@ -411,6 +433,9 @@ class JarvisConfigFlow(ConfigFlow, domain=DOMAIN):
 
         # An LLM is required, but a local model counts: proceed if we have either
         # a cloud key (in secrets.yaml) OR a local endpoint (ollama/custom + URL).
+        if provider == "chatgpt_subscription":
+            local_ok = await self.hass.async_add_executor_job(
+                _subscription_session(self.hass).configured)
         if not has_key and not has_legacy_key and not local_ok:
             _LOGGER.warning("JARVIS: config found but no API key and no local LLM")
             return self.async_abort(reason="import_failed")
@@ -561,6 +586,9 @@ class JarvisOptionsFlow(OptionsFlow):
 
     async def _provider_configured(self, provider: str) -> bool:
         """Whether `provider` currently has a usable key/endpoint."""
+        if provider == "chatgpt_subscription":
+            return await self.hass.async_add_executor_job(
+                _subscription_session(self.hass).configured)
         if provider == "ollama":
             return True   # no key needed; has a working default endpoint
         if provider == "custom":
@@ -620,6 +648,17 @@ class JarvisOptionsFlow(OptionsFlow):
 
     async def async_step_openai(self, user_input: dict[str, Any] | None = None) -> dict:
         return await self._async_step_simple_key("openai", user_input)
+
+    async def async_step_chatgpt_subscription(self, user_input: dict[str, Any] | None = None) -> dict:
+        """Validate imported session before selecting it in Core."""
+        errors = {}
+        if user_input is not None:
+            if await _fetch_available_models(self.hass, "chatgpt_subscription"):
+                return await self.async_step_llm()
+            errors["base"] = "invalid_auth"
+        return self.async_show_form(
+            step_id="chatgpt_subscription", data_schema=vol.Schema({}), errors=errors,
+        )
 
     async def async_step_anthropic(self, user_input: dict[str, Any] | None = None) -> dict:
         return await self._async_step_simple_key("anthropic", user_input)
