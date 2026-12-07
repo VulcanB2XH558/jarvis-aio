@@ -19,6 +19,27 @@ git pull --ff-only
 
 Review ChatGPT Settings > Usage and disable app credit spending if you do not want paid credits used. Confirm the prompt, then authorize the agent in the official OpenAI browser page. The test validates the OAuth identity and permission, lists the account models, and sends one fixed text-only request to the public Responses API. Successful inference prints JARVIS_OK and a model and latency report. No SSH connection or Home Assistant changes occur. Tokens remain in memory, and the helper attempts to revoke the temporary session before exit. It retains only the non-secret host/account registration identifiers under your local application data directory for reauthorization. If revocation is unconfirmed, disconnect the test agent in ChatGPT settings. Never share callback URLs or credentials. A successful immediate test does not prove long-term refresh behavior.
 
+## Standalone capability benchmark (no Home Assistant)
+
+From the development branch repository root, run:
+
+```powershell
+git pull --ff-only
+.\.venv-siwc\Scripts\python.exe scripts\chatgpt_benchmark.py
+```
+
+The benchmark opens OpenAI sign-in, reuses the local test registration, and asks for confirmation before live inference. It discovers models from your account, then attempts one real refresh-token grant and validates token rotation plus one post-refresh inference. Early refresh may be rejected by the server; if so, the suite stops without retrying. This is a forced local expiry test, not proof of unattended operation over days.
+
+For each eligible model the benchmark runs up to seven inference requests: classification, safety-constrained reasoning, two-turn history replay, a real read-only function call against a fake temperature sensor with a randomized tool result, and a synthetic PNG color/shape recognition task. Eight models require up to 57 inference requests in total, including post-refresh validation. Use a smaller set first if allowance is limited:
+
+```powershell
+.\.venv-siwc\Scripts\python.exe scripts\chatgpt_benchmark.py --model gpt-6.2-sol --model gpt-6.2-astra
+```
+
+Only use model slugs currently returned by your account. Default cap is eight models; requests are sequential. The suite stops on account permission, quota and recognized transport failures, and records partial results. No automatic paid API fallback, real devices, household data, or camera photos are involved. Disable extra credit spending in ChatGPT usage settings if desired.
+
+Reports are saved to `benchmark-results` as JSON and CSV; only model IDs, test outcomes, timings, reported token counts and sanitized errors are included. No OAuth credentials are stored in reports. The helper attempts to revoke the temporary session. Recommendations are preliminary: each role requires the corresponding tests to pass, then uses average completed request latency as a tiebreaker. These simple synthetic tests cannot establish broad reasoning quality, real camera performance, safety of autonomous operation, or actual HA runtime compatibility.
+
 ## Windows quick start (experimental)
 
 Download or clone this development branch onto your Windows PC, extract it if necessary, and open PowerShell in the repository root. Python 3.12+ and Windows OpenSSH Client must be available. Enable SSH on your test Home Assistant installation using the supported Terminal & SSH add-on or your own trusted SSH server; it must expose the real HA /config directory and use the same file owner as the HA runtime. Check the host key against your server before accepting it. Do not expose SSH to the Internet.
