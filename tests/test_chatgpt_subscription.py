@@ -172,3 +172,31 @@ def test_signout_clears_all_tokens_and_retains_registration(tmp_path, remote_ok)
     assert not session.configured()
     with pytest.raises(sub.SubscriptionError):
         session.token()
+
+
+
+def test_live_smoke_uses_fixed_prompt_and_no_tools(tmp_path):
+    session = _saved_session(tmp_path)
+    completed = {"status": "completed", "output": [{"type": "message", "content":
+                 [{"type": "output_text", "text": "JARVIS_OK"}]}]}
+    with patch.object(session, "models", return_value=["eligible"]), patch.object(
+            session, "respond", return_value=completed) as respond:
+        result = session.smoke_test()
+        assert result["ok"] and result["model"] == "eligible"
+        assert result["latency_ms"] >= 0
+        assert respond.call_args.args[0] == {
+            "model": "eligible", "input": [{"role": "user", "content": "Reply with exactly JARVIS_OK"}],
+            "store": False, "stream": True}
+        with pytest.raises(sub.SubscriptionError):
+            session.smoke_test("unavailable")
+        respond.assert_called_once()
+
+
+def test_live_smoke_requires_expected_output(tmp_path):
+    session = _saved_session(tmp_path)
+    completed = {"status": "completed", "output": [{"type": "message", "content":
+                 [{"type": "output_text", "text": "Not the expected answer"}]}]}
+    with patch.object(session, "models", return_value=["eligible"]), patch.object(
+            session, "respond", return_value=completed):
+        with pytest.raises(sub.SubscriptionError, match="expected text"):
+            session.smoke_test()
