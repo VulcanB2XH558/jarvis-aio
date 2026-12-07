@@ -110,3 +110,29 @@ def test_fastest_conversation_default_and_catalog_order():
     assert policy.conversation_default(models, "gpt-6.1-terra") == "gpt-6.1-terra"
     assert policy.conversation_default(["gpt-6.2-sol", "gpt-6.1-terra"]) == "gpt-6.1-terra"
     assert policy.conversation_default([]) is None
+
+
+def test_ha_executor_preserves_interactive_scope_without_leaking(tmp_path):
+    import asyncio
+
+    class FakeHass:
+        def async_add_executor_job(self, target, *args):
+            # Same executor behavior as HA, which does not copy ContextVars.
+            return asyncio.get_running_loop().run_in_executor(None, target, *args)
+
+    async def scenario():
+        hass = FakeHass()
+        ledger = tmp_path / "budget.json"
+        def request():
+            policy.reserve(ledger, {}, background=not policy.is_interactive())
+        with policy.interactive():
+            assert not await hass.async_add_executor_job(policy.is_interactive)
+            assert await policy.async_inference_job(hass, policy.is_interactive)
+            await policy.async_inference_job(hass, request)
+        assert not await policy.async_inference_job(hass, policy.is_interactive)
+        with pytest.raises(sub.SubscriptionError, match="background requests disabled"):
+            await policy.async_inference_job(hass, request)
+        assert policy.status(ledger, {})["used"] == 1
+        assert policy.status(ledger, {})["background_used"] == 0
+
+    asyncio.run(scenario())
