@@ -112,7 +112,8 @@ def _tokens(data, old=None):
     if not isinstance(scopes, str) or not REQUIRED.issubset(scopes.split()):
         raise SubscriptionError("ChatGPT plan permission not granted")
     access = data.get("access_token")
-    refresh = data.get("refresh_token", old.get("refresh_token"))
+    # A successful refresh rotates the credential. Never reuse a missing replacement.
+    refresh = data.get("refresh_token")
     expiry = data.get("expires_in")
     if (not isinstance(access, str) or not access or not isinstance(refresh, str)
             or not refresh or not isinstance(expiry, (int, float))
@@ -170,6 +171,8 @@ def sign_in(directory):
     host = host_id(directory)
     with _locked(path):
         previous = _private_read(path) if path.exists() else None
+        if previous and (previous.get("host_id") != host or previous.get("issuer") != ISSUER):
+            raise SubscriptionError("Saved registration does not match this host")
         state, nonce, verifier = (secrets.token_urlsafe(48) for _ in range(3))
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
         result = []
@@ -206,7 +209,9 @@ def sign_in(directory):
                           scope=SCOPES, resource=RESOURCE, state=state, nonce=nonce,
                           code_challenge=challenge, code_challenge_method="S256")
             if previous:
-                # Omit ID token hint to keep authorization URLs free of tokens.
+                # ID-token hints go ONLY to the OpenAI authorize endpoint; never log this URL.
+                if previous.get("id_token"):
+                    params["id_token_hint"] = previous["id_token"]
                 if previous.get("email"):
                     params["login_hint"] = previous["email"]
             else:
@@ -250,8 +255,13 @@ class Session:
             raise SubscriptionError("ChatGPT plan permission required")
         if not host.get("id") or record.get("host_id") != host["id"]:
             raise SubscriptionError("ChatGPT session does not match this host")
-        if not record.get("client_id") or record["client_id"] == DYNAMIC:
+        if (not isinstance(record.get("client_id"), str) or not record["client_id"]
+                or record["client_id"] == DYNAMIC):
             raise SubscriptionError("Invalid client registration")
+        if (record.get("signed_out") or not isinstance(record.get("access_token"), str)
+                or not record["access_token"] or not isinstance(record.get("refresh_token"), str)
+                or not record["refresh_token"] or not isinstance(record.get("expires_at"), (int, float))):
+            raise SubscriptionError("ChatGPT session must be authorized")
         return record
 
     def configured(self):
@@ -297,21 +307,35 @@ class Session:
             raise SubscriptionError("ChatGPT inference interrupted") from None
 
     def sign_out(self):
+        """Stop local use even if remote revocation is unavailable; keep registration."""
         with _locked(self.path):
             record = _private_read(self.path)
-            with _client() as client:
-                discovery = _request(client, "GET", ISSUER + "/.well-known/openid-configuration")
-                uri = discovery.get("revocation_endpoint", "")
-                if urlsplit(uri).scheme != "https" or urlsplit(uri).netloc != "auth.openai.com":
-                    raise SubscriptionError("Untrusted revocation endpoint")
-                try:
+            if record.get("signed_out"):
+                return
+            record = self._record()
+            revoked = False
+            try:
+                with _client() as client:
+                    discovery = _request(client, "GET", ISSUER + "/.well-known/openid-configuration")
+                    uri = discovery.get("revocation_endpoint", "")
+                    if (urlsplit(uri).scheme != "https"
+                            or urlsplit(uri).netloc != "auth.openai.com"):
+                        raise SubscriptionError("Untrusted revocation endpoint")
                     response = client.post(uri, data=dict(token=record["refresh_token"],
                         token_type_hint="refresh_token", client_id=record["client_id"]))
-                except httpx.HTTPError:
-                    raise SubscriptionError("Revocation unconfirmed; disconnect in ChatGPT Settings") from None
-                if response.status_code != 200:
-                    raise SubscriptionError("Revocation unconfirmed; disconnect in ChatGPT Settings")
-            self.path.unlink()
+                    revoked = response.status_code == 200
+            except (SubscriptionError, httpx.HTTPError, ValueError):
+                pass
+            finally:
+                # Remove all local tokens, retaining only registration identity.
+                identity = {key: record[key] for key in
+                            ("client_id", "subject", "email", "issuer", "host_id")
+                            if key in record}
+                _private_write(self.path, dict(identity, signed_out=True))
+            if not revoked:
+                raise SubscriptionError(
+                    "Signed out locally; remote revocation unconfirmed. Disconnect in ChatGPT Settings.")
+
 
 
 def completed_response(lines):
