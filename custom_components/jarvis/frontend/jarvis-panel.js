@@ -2993,10 +2993,10 @@ dotLabel.textContent = lightBtn.classList.contains("adl")
       const curModel = cfg[r.modelKey] || '';
       // Show all known providers (all entries are safe literals); the current
       // one stays selected. Unconfigured providers carry a "needs setup" hint.
-      const provOpts = ALL_PROVIDERS.filter(p => p !== 'chatgpt_subscription' || !['vision','camrsn'].includes(r.role) || p === curProv).map(p => {
+      const provOpts = ALL_PROVIDERS.map(p => {
         const name = p === 'chatgpt_subscription' ? 'ChatGPT Subscription (experimental)' : p;
         const label = cfgSet.has(p) ? name : `${name} — needs setup`;
-        const disabled = p === 'chatgpt_subscription' && (!cfgSet.has(p) || ['vision','camrsn'].includes(r.role));
+        const disabled = p === 'chatgpt_subscription' && !cfgSet.has(p);
         return `<option value="${p}"${p === curProv ? ' selected' : ''}${disabled ? ' disabled' : ''}>${label}</option>`;
       }).join('');
       // Model select starts with the current value + a loading hint; it's
@@ -3252,7 +3252,11 @@ dotLabel.textContent = lightBtn.classList.contains("adl")
     const cur = selectEl.getAttribute('data-current') || '';
     try {
       const res = await this._hass.callWS({ type: 'jarvis/list_models', provider });
-      const models = (res && res.models) || [];
+      let models = (res && res.models) || [];
+      if (provider === 'chatgpt_subscription' && ['vision','camrsn'].includes(selectEl.getAttribute('data-role'))) {
+        const validated = new Set(['gpt-6.2-sol','gpt-6.2-astra','gpt-6.1-terra','gpt-6.1-sol','gpt-6-astra','gpt-6-sol','gpt-6-luna','gpt-5.6-luna']);
+        models = models.filter(m => validated.has(m));
+      }
       let opts = '';
       if (models.length) {
         // Self-heal: if the saved model isn't in the provider's live list anymore
@@ -6415,11 +6419,25 @@ dotLabel.textContent = lightBtn.classList.contains("adl")
         <div class="model-hint">Groq, OpenAI, Google Gemini, Anthropic, a local Ollama server, and any OpenAI-compatible endpoint (Custom) are all supported. A provider marked <em>needs setup</em> has no key yet — add one in Settings → Devices &amp; Services → JARVIS → Configure, then it appears here ready to use.</div>
         <div class="model-hint" style="margin-top:12px">
           <strong>ChatGPT Subscription (experimental)</strong> · ${(d.config?.configured_providers || []).includes('chatgpt_subscription') ? 'Session present — test before use' : 'Not connected'}.
-          Uses your eligible ChatGPT plan allowance. Vision and autonomous operation are not validated.
+          Uses your eligible ChatGPT plan allowance. Eight model IDs passed the synthetic vision test; real camera and autonomous operation remain unvalidated.
           <a href="https://github.com/VulcanB2XH558/jarvis-aio/blob/feature/chatgpt-subscription/docs/chatgpt-subscription.md" target="_blank" rel="noopener noreferrer">Windows setup guide</a> ·
           <a href="https://chatgpt.com/#settings/usage" target="_blank" rel="noopener noreferrer">Manage ChatGPT usage</a>
           ${this._hass?.user?.is_admin && (d.config?.configured_providers || []).includes('chatgpt_subscription') ? '<button type="button" class="toggle-btn subscription-test">TEST CONNECTION</button><span class="subscription-test-status" role="status" aria-live="polite"></span>' : ''}
         </div>
+        ${this._hass?.user?.is_admin ? `
+        <div class="model-hint subscription-policy" style="margin-top:10px;padding:12px;border:1px solid var(--line);border-radius:6px">
+          <strong>Subscription usage protection</strong>
+          <div class="subscription-budget-status" role="status" aria-live="polite">Loading local budget…</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0">
+            <label>Total / 24h <input class="cfg-num subscription-total" type="number" min="0" max="1000" value="100" style="width:65px"></label>
+            <label>Background / 24h <input class="cfg-num subscription-background-limit" type="number" min="0" max="500" value="20" style="width:65px"></label>
+            <label><input type="checkbox" class="subscription-background-enabled"> Allow background requests</label>
+            <button type="button" class="toggle-btn subscription-save" disabled>SAVE LIMITS</button>
+          </div>
+          <button type="button" class="toggle-btn subscription-preset" ${(d.config?.configured_providers || []).includes('chatgpt_subscription') ? '' : 'disabled'}>OPTIMISED CHATGPT SUBSCRIPTION</button>
+          <div>Preset uses Terra for Main Agent and Reasoning, Luna for Fast Chat, Classifier and Vision. Background requests remain off until explicitly enabled. Limits are local safety ceilings, not OpenAI's remaining allowance.</div>
+          <div>If the session expires or is rejected, repeat the <a href="https://github.com/VulcanB2XH558/jarvis-aio/blob/feature/chatgpt-subscription/docs/chatgpt-subscription.md" target="_blank" rel="noopener noreferrer">Windows sign-in procedure</a> and then run Test Connection.</div>
+        </div>` : ''}
         <div class="ctx-size-row" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line);display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
           <span style="font-family:var(--font-mono);font-size:10px;color:var(--text-dim);letter-spacing:0.04em;">PROMPT SIZE \u00b7 entity names per type</span>
           <input class="cfg-field cfg-num" type="number" min="0" max="15" step="1" data-cfg-key="home_context_max_entities" value="${d.config?.home_context_max_entities ?? 15}" style="width:56px;" title="Fewer names = smaller prompt">
@@ -8411,6 +8429,47 @@ ${this._renderExcludedEntities(d)}
       });
     }
 
+    const policyPanel = this.shadowRoot.querySelector(".subscription-policy");
+    if (policyPanel && !policyPanel._wired) {
+      policyPanel._wired = true;
+      const status = policyPanel.querySelector(".subscription-budget-status");
+      const total = policyPanel.querySelector(".subscription-total");
+      const bg = policyPanel.querySelector(".subscription-background-limit");
+      const enabled = policyPanel.querySelector(".subscription-background-enabled");
+      const save = policyPanel.querySelector(".subscription-save");
+      const preset = policyPanel.querySelector(".subscription-preset");
+      const renderBudget = (res) => {
+        total.value = res.limit; bg.value = res.background_limit; enabled.checked = !!res.background_enabled;
+        status.textContent = "Local rolling 24h: " + res.used + "/" + res.limit +
+          " requests; background " + res.background_used + "/" + res.background_limit +
+          (res.blocked_until * 1000 > Date.now() ? " · PAUSED: " + res.reason : "");
+        save.disabled = false;
+      };
+      this._hass.callWS({type:"jarvis/chatgpt_subscription_policy", action:"status"})
+        .then(renderBudget).catch(() => { status.textContent = "Budget status unavailable"; });
+      save.addEventListener("click", async () => {
+        if (enabled.checked && !window.confirm("Allow subscription requests from background monitoring and camera analysis within these local limits? This uses your ChatGPT allowance.")) return;
+        const daily_limit = Number(total.value), background_limit = Number(bg.value);
+        if (!total.value || !bg.value || !Number.isInteger(daily_limit) || daily_limit < 0 || daily_limit > 1000 ||
+            !Number.isInteger(background_limit) || background_limit < 0 || background_limit > 500 || background_limit > daily_limit) {
+          status.textContent = "Enter valid whole-number limits; background must not exceed total."; return;
+        }
+        save.disabled = true;
+        try {
+          renderBudget(await this._hass.callWS({type:"jarvis/chatgpt_subscription_policy",action:"limits",daily_limit,background_limit,background_enabled:enabled.checked}));
+        } catch (err) { status.textContent = err?.message || "Could not save limits"; save.disabled = false; }
+      });
+      preset.addEventListener("click", async () => {
+        if (!window.confirm("Replace all AI model role selections with the benchmark preset? Background subscription requests will be disabled; other home automation settings are unchanged.")) return;
+        preset.disabled = true;
+        try {
+          renderBudget(await this._hass.callWS({type:"jarvis/chatgpt_subscription_policy",action:"preset"}));
+          this._toast("Optimised subscription preset applied", "ok");
+          await this._fetchAndRender();
+        } catch (err) { status.textContent = err?.message || "Preset failed"; }
+        finally { preset.disabled = false; }
+      });
+    }
     const subscriptionTest = this.shadowRoot.querySelector(".subscription-test");
     subscriptionTest?.addEventListener("click", async () => {
       if (!window.confirm("Send one fixed test prompt to OpenAI using your ChatGPT plan? No household data or tools are included.")) return;
@@ -8456,7 +8515,9 @@ ${this._renderExcludedEntities(d)}
           provSel.disabled = true;
           try {
             const res = await this._hass.callWS({type:"jarvis/list_models", provider});
-            const first = res?.models?.[0];
+            const role = row.getAttribute('data-role');
+            const visionModels = new Set(['gpt-6.2-sol','gpt-6.2-astra','gpt-6.1-terra','gpt-6.1-sol','gpt-6-astra','gpt-6-sol','gpt-6-luna','gpt-5.6-luna']);
+            const first = (res?.models || []).find(m => !['vision','camrsn'].includes(role) || visionModels.has(m));
             if (!first) throw new Error("No eligible subscription models; check connection");
             await this._hass.callWS({type:"jarvis/update_config", key:provKey, value:provider, subscription_model:first});
             previousProvider = provider;
