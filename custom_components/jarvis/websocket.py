@@ -71,6 +71,7 @@ def async_register(hass: HomeAssistant) -> None:
         websocket_api.async_register_command(hass, ws_list_models)
         websocket_api.async_register_command(hass, ws_chatgpt_subscription_test)
         websocket_api.async_register_command(hass, ws_chatgpt_subscription_policy)
+        websocket_api.async_register_command(hass, ws_chatgpt_subscription_account)
         websocket_api.async_register_command(hass, ws_suggestion_action)
         websocket_api.async_register_command(hass, ws_compose_automation)
         websocket_api.async_register_command(hass, ws_goal_action)
@@ -2700,6 +2701,43 @@ def _fetch_gemini_models(api_key: str) -> list[str]:
         if name and (not supported_actions or "generateContent" in supported_actions):
             models.append(name)
     return sorted(set(models))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required("type"): "jarvis/chatgpt_subscription_account",
+    vol.Required("action"): vol.In(["status", "pair", "cancel", "disconnect"]),
+})
+@websocket_api.async_response
+async def ws_chatgpt_subscription_account(hass: HomeAssistant, connection, msg) -> None:
+    """Administrator-only lifecycle management; credentials never reach the UI."""
+    from . import subscription_pairing as pairing
+    from .chatgpt_subscription import SubscriptionError
+
+    session = pairing._session(hass)
+    try:
+        if msg["action"] == "pair":
+            connection.send_result(msg["id"], await pairing.async_begin(hass))
+            return
+        if msg["action"] in ("cancel", "disconnect"):
+            pairing.cancel(hass)
+        if msg["action"] == "disconnect":
+            def disconnect():
+                if session.path.exists():
+                    session.sign_out()
+            try:
+                await hass.async_add_executor_job(disconnect)
+            except SubscriptionError:
+                status = await hass.async_add_executor_job(pairing.account_status, session)
+                if status["connected"]:
+                    raise
+                connection.send_result(msg["id"], dict(status, warning="Local session cleared; remote revocation not confirmed. Disconnect JARVIS in ChatGPT settings."))
+                return
+        connection.send_result(msg["id"], await hass.async_add_executor_job(pairing.account_status, session))
+    except SubscriptionError as exc:
+        connection.send_error(msg["id"], "subscription_account_failed", str(exc))
+    except Exception:
+        connection.send_error(msg["id"], "subscription_account_failed", "Account operation failed; check setup or try again.")
 
 
 @websocket_api.require_admin
