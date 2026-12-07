@@ -80,11 +80,11 @@ def status(path, config, now=None):
                 "blocked_until": state.get("blocked_until", 0), "reason": state.get("reason", "")}
 
 
-def reserve(path, config, *, background, now=None):
+def reserve(path, config, *, background, now=None, recovery_probe=False):
     now = time.time() if now is None else now
     with _locked(path):
         state = _state(path, now)
-        if state.get("blocked_until", 0) > now:
+        if state.get("blocked_until", 0) > now and not recovery_probe:
             raise SubscriptionError("Subscription requests paused: " + str(state.get("reason", "cooldown")))
         if background and config.get("subscription_background_enabled", False) is not True:
             raise SubscriptionError("Subscription background requests disabled")
