@@ -1,3 +1,39 @@
+# HTTPS pairing (beta.5)
+
+This is a desktop-helper-assisted sign-in from the Home Assistant setup wizard or JARVIS dashboard. OpenAI's current [open-source plan usage flow](https://developers.openai.com/siwc/token-sharing-open-source/self-hosted-vms) requires a browser-local loopback callback. Native browser-only mobile sign-in is **not** implemented. You can initiate setup or reauthorization from a phone and use a Windows, macOS or Linux desktop for the OAuth callback.
+
+## Requirements
+
+- Install the beta.5 code, restart HA once to load the new code, and open Home Assistant as an administrator over your trusted HTTPS address.
+- Configure a valid Home Assistant HTTPS URL with a trusted certificate. If behind a reverse proxy, use HA's documented trusted proxy configuration; the endpoint rejects HTTP. Do not bypass certificate verification or expose SSH to the internet for this method.
+- Download or clone this repository's beta.5 source on your desktop. Python 3.12+, a local browser and the following dependencies are needed. No SSH, HA bearer token, API key, or HA Core stop is needed for pairing.
+
+Windows PowerShell:
+
+```powershell
+py -3.12 -m venv .venv-siwc
+.\.venv-siwc\Scripts\python.exe -m pip install httpx "PyJWT[crypto]"
+.\.venv-siwc\Scripts\python.exe scripts\chatgpt_pair.py
+```
+
+macOS or Linux:
+
+```bash
+python3 -m venv .venv-siwc
+.venv-siwc/bin/python -m pip install httpx "PyJWT[crypto]"
+.venv-siwc/bin/python scripts/chatgpt_pair.py
+```
+
+Choose ChatGPT Subscription during initial setup, or open JARVIS → Settings → Voice & Audio → AI Models → ChatGPT account → Connect / Reauthorise. Copy the displayed HTTPS address and short-lived pairing code into the helper's interactive prompts. Verify the HTTPS address is your own HA instance; do not share the code. The helper opens official OpenAI sign-in locally, transfers the validated session over HTTPS, and the HA backend verifies the signed identity, discovers eligible models and runs one fixed inference request (no household information or tools). The fixed request counts toward the local request ceiling and your ChatGPT allowance. Turn off extra credit spending in ChatGPT usage settings if required.
+
+After success, submit the setup form or refresh the dashboard status. The admin account card can generate a new code, cancel pairing, inspect local credential status and expiry, or disconnect. Disconnect attempts remote revocation and clears local tokens; where remote revocation is unconfirmed, disconnect the app in ChatGPT settings.
+
+Pairing codes expire after 10 minutes, can be claimed once and completed once, and are held only in the server process and the administrator's setup UI. Only registration identity (no existing OAuth tokens) is returned to the desktop helper. Incoming credentials are validated before atomic replacement, and runtime session operations share a lock; if a token refresh or other session change occurs during sign-in, import is refused and a new pairing is required. Reauthorization targets the existing account registration, not an account switch. OAuth issuance can independently invalidate a previous session; a failed transfer cannot guarantee old credentials still work. The local request ledger is not reset.
+
+If your HTTPS address or proxy cannot support the endpoint, retain the existing SSH setup method below. This prerelease requires live HA setup and reverse-proxy validation. Do not install it on production without a verified backup.
+
+---
+
 # ChatGPT Subscription — experimental development build
 
 **Do not deploy this branch on a production home, or enable automatic device control, until the offline tests and a live sign-in/inference smoke test have passed.** This is a preview integration for a self-hosted, single-account JARVIS installation, not an official JARVIS release.
