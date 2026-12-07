@@ -43,9 +43,10 @@ class Pairing:
     expires: float
     prepared: bool = False
     consumed: bool = False
+    cancelled: bool = False
 
     def check(self, code):
-        if (self.consumed or time.monotonic() >= self.expires or not isinstance(code, str)
+        if (self.cancelled or self.consumed or time.monotonic() >= self.expires or not isinstance(code, str)
                 or len(code) > 128 or not hmac.compare_digest(
                     hashlib.sha256(code.encode()).hexdigest(), self.digest)):
             raise sub.SubscriptionError("Pairing code invalid or expired")
@@ -93,6 +94,8 @@ def install(session, pairing, record):
         raise sub.SubscriptionError("Account registration mismatch")
     with sub._locked(session.directory / "operation"):
         with sub._locked(session.path):
+            if pairing.cancelled or time.monotonic() >= pairing.expires:
+                raise sub.SubscriptionError("Pairing cancelled or expired")
             revision, _ = _snapshot(session)
             if revision != pairing.revision or sub._private_read(session.directory / "host.json")["id"] != pairing.host:
                 raise sub.SubscriptionError("Session changed during sign-in; start a new pairing")
@@ -129,6 +132,8 @@ def install(session, pairing, record):
             candidate = {k: record[k] for k in ("client_id", "subject", "id_token", "access_token",
                          "refresh_token", "expires_at", "scopes", "host_id", "issuer")}
             candidate["email"] = identity.get("email", "")
+            if pairing.cancelled or time.monotonic() >= pairing.expires:
+                raise sub.SubscriptionError("Pairing cancelled or expired")
             sub._private_write(session.path, candidate)
             policy.clear_pause(ledger)
             return {"connected": True, "models": models, "tested_model": model,
@@ -150,6 +155,12 @@ def _session(hass):
     return sub.Session(config_path(".storage", "jarvis_chatgpt", hass=hass))
 
 
+def cancel(hass):
+    previous = hass.data.pop(STATE_KEY, None)
+    if isinstance(previous, Pairing):
+        previous.cancelled = True
+
+
 async def async_begin(hass):
     """Called only by HA's admin config flow or require_admin websocket."""
     from homeassistant.helpers.network import get_url
@@ -160,6 +171,7 @@ async def async_begin(hass):
     if not url.startswith("https://"):
         raise sub.SubscriptionError("HTTPS required for pairing")
     register_view(hass)
+    cancel(hass)
     pairing, code = await hass.async_add_executor_job(begin, _session(hass))
     hass.data[STATE_KEY] = pairing
     return {"code": code, "url": url, "expires_in": TTL}
