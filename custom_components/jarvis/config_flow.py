@@ -77,6 +77,20 @@ _RUNTIME_CONFIG_PATH = str(config_path("jarvis", "config.json"))
 # other one gets its own dedicated credential field (PROVIDER_API_KEY_FIELDS)
 # so configuring one never overwrites another's key.
 _PROVIDER_STEPS = ("groq", "openai", "anthropic", "gemini", "custom", "ollama", "chatgpt_subscription")
+_PROVIDER_LABELS = {
+    "groq": "Groq", "openai": "OpenAI", "anthropic": "Anthropic",
+    "gemini": "Gemini", "custom": "Custom (OpenAI-compatible)",
+    "ollama": "Ollama (local)", "chatgpt_subscription": "ChatGPT Subscription",
+}
+
+
+def _provider_menu_labels(last):
+    # Explicit labels avoid blank entries on clients with stale translations.
+    return {**_PROVIDER_LABELS, last: "Finish setup" if last == "finish" else "Back to Configure menu"}
+
+
+def _provider_select_options(providers):
+    return [{"value": p, "label": _PROVIDER_LABELS.get(p, p)} for p in providers]
 
 
 async def _validate_provider_key(hass, provider: str, api_key: str) -> str | None:
@@ -208,11 +222,11 @@ class JarvisConfigFlow(ConfigFlow, domain=DOMAIN):
             note = ("Configured so far: " + ", ".join(sorted(self._provider_keys)) +
                     ". Add another provider, or choose Finish setup.")
         else:
-            note = ("Pick a provider to add its API key (or URL for Ollama/Custom). "
-                    "At least one is required before you can finish setup.")
+            note = ("Choose a provider. ChatGPT Subscription uses an authorised session, not an API key. "
+                    "At least one provider is required to finish setup.")
         return self.async_show_menu(
             step_id="provider_menu",
-            menu_options=list(_PROVIDER_STEPS) + ["finish"],
+            menu_options=_provider_menu_labels("finish"),
             description_placeholders={"note": note},
         )
 
@@ -244,15 +258,15 @@ class JarvisConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def async_step_chatgpt_subscription(self, user_input: dict[str, Any] | None = None) -> dict:
         """Validate an independently authorized subscription session; no tokens in UI."""
-        errors = {}
-        if user_input is not None:
-            models = await _fetch_available_models(self.hass, "chatgpt_subscription")
-            if models:
-                self._provider_keys["chatgpt_subscription"] = {}
-                return await self.async_step_provider_menu()
-            errors["base"] = "invalid_auth"
+        # The user explicitly selected this provider. Validate the existing
+        # session immediately (model catalog only, no inference or token entry).
+        models = await _fetch_available_models(self.hass, "chatgpt_subscription")
+        if models:
+            self._provider_keys["chatgpt_subscription"] = {}
+            return await self.async_step_provider_menu()
         return self.async_show_form(
-            step_id="chatgpt_subscription", data_schema=vol.Schema({}), errors=errors,
+            step_id="chatgpt_subscription", data_schema=vol.Schema({}),
+            errors={"base": "invalid_auth"},
         )
 
     async def async_step_anthropic(self, user_input: dict[str, Any] | None = None) -> dict:
@@ -326,7 +340,7 @@ class JarvisConfigFlow(ConfigFlow, domain=DOMAIN):
         schema = vol.Schema({
             vol.Required("llm_provider", default=providers[0]):
                 selector.SelectSelector(selector.SelectSelectorConfig(
-                    options=providers, mode=selector.SelectSelectorMode.DROPDOWN)),
+                    options=_provider_select_options(providers), mode=selector.SelectSelectorMode.DROPDOWN)),
             vol.Optional(CONF_HONORIFIC, default=DEFAULT_HONORIFIC): str,
         })
         return self.async_show_form(
@@ -357,8 +371,13 @@ class JarvisConfigFlow(ConfigFlow, domain=DOMAIN):
             return self.async_show_form(
                 step_id="finish_model", data_schema=vol.Schema({}), errors={"base": "no_models"},
             )
+        if provider == "chatgpt_subscription":
+            from .subscription_policy import conversation_models
+            models = conversation_models(models)
+        model_field = (vol.Required(CONF_MODEL, default=models[0])
+                       if provider == "chatgpt_subscription" else vol.Required(CONF_MODEL))
         model_schema = vol.Schema({
-            vol.Required(CONF_MODEL): selector.SelectSelector(
+            model_field: selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=models, mode=selector.SelectSelectorMode.DROPDOWN,
                 ),
@@ -576,7 +595,7 @@ class JarvisOptionsFlow(OptionsFlow):
             note = "No provider configured yet. Pick one to add its API key (or URL for Ollama/Custom)."
         return self.async_show_menu(
             step_id="llm",
-            menu_options=list(_PROVIDER_STEPS) + ["back"],
+            menu_options=_provider_menu_labels("back"),
             description_placeholders={"note": note},
         )
 
@@ -651,13 +670,11 @@ class JarvisOptionsFlow(OptionsFlow):
 
     async def async_step_chatgpt_subscription(self, user_input: dict[str, Any] | None = None) -> dict:
         """Validate imported session before selecting it in Core."""
-        errors = {}
-        if user_input is not None:
-            if await _fetch_available_models(self.hass, "chatgpt_subscription"):
-                return await self.async_step_llm()
-            errors["base"] = "invalid_auth"
+        if await _fetch_available_models(self.hass, "chatgpt_subscription"):
+            return await self.async_step_llm()
         return self.async_show_form(
-            step_id="chatgpt_subscription", data_schema=vol.Schema({}), errors=errors,
+            step_id="chatgpt_subscription", data_schema=vol.Schema({}),
+            errors={"base": "invalid_auth"},
         )
 
     async def async_step_anthropic(self, user_input: dict[str, Any] | None = None) -> dict:
@@ -772,7 +789,7 @@ class JarvisOptionsFlow(OptionsFlow):
                 selector.TextSelector(selector.TextSelectorConfig(multiline=True)),
             vol.Optional("llm_provider", description=self._sv("llm_provider", "groq")):
                 selector.SelectSelector(selector.SelectSelectorConfig(
-                    options=[p for p in _PROVIDER_STEPS if await self._provider_configured(p)],
+                    options=_provider_select_options([p for p in _PROVIDER_STEPS if await self._provider_configured(p)]),
                     mode=selector.SelectSelectorMode.DROPDOWN)),
             vol.Optional(CONF_USE_HASS_API, description=self._sv(CONF_USE_HASS_API, True)):
                 selector.BooleanSelector(),
@@ -808,7 +825,12 @@ class JarvisOptionsFlow(OptionsFlow):
                 errors={"base": "no_models"},
             )
         current = self._cur(CONF_MODEL, DEFAULT_MODEL)
-        selected = current if current in models else models[0]
+        if provider == "chatgpt_subscription":
+            from .subscription_policy import conversation_models, conversation_default
+            models = conversation_models(models)
+            selected = conversation_default(models, current if self._cur("llm_provider", "groq") == provider else None)
+        else:
+            selected = current if current in models else models[0]
         return self.async_show_form(
             step_id="core_model",
             data_schema=vol.Schema({
