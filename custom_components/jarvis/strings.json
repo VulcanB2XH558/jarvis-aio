@@ -22,8 +22,8 @@
         }
       },
       "chatgpt_subscription": {
-        "title": "JARVIS — ChatGPT Subscription (experimental)",
-        "description": "The imported session could not be validated. Run the Windows sign-in helper, restart Home Assistant if needed, then submit to retry. No API key is required."
+        "title": "Connect ChatGPT Subscription",
+        "description": "{pairing}\n\n[Pairing helper and setup instructions](https://github.com/VulcanB2XH558/jarvis-aio/blob/feature/chatgpt-subscription/docs/chatgpt-subscription.md)"
       },
       "openai": {
         "title": "JARVIS — OpenAI",
@@ -120,8 +120,8 @@
         }
       },
       "chatgpt_subscription": {
-        "title": "JARVIS — ChatGPT Subscription (experimental)",
-        "description": "The imported session could not be validated. Run the Windows sign-in helper, restart Home Assistant if needed, then submit to retry. No API key is required."
+        "title": "Connect ChatGPT Subscription",
+        "description": "{pairing}\n\n[Pairing helper and setup instructions](https://github.com/VulcanB2XH558/jarvis-aio/blob/feature/chatgpt-subscription/docs/chatgpt-subscription.md)"
       },
       "openai": {
         "title": "JARVIS — OpenAI",
