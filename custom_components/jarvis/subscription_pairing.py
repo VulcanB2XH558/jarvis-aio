@@ -106,11 +106,33 @@ def install(session, pairing, record):
                       if m.get("visibility") == "list" and isinstance(m.get("slug"), str)]
             if not models:
                 raise sub.SubscriptionError("No eligible subscription models")
+            # A fixed, explicitly disclosed inference test before activation.
+            from . import subscription_policy as policy, jarvis_config
+            ledger = session.directory / "budget.json"
+            model = policy.conversation_default(models)
+            policy.reserve(ledger, jarvis_config.get_all(), background=False, recovery_probe=True)
+            started = time.monotonic()
+            try:
+                with sub._client() as client, client.stream(
+                    "POST", sub.RESOURCE + "/responses",
+                    json=sub.build_request(model, [{"role": "user", "content": "Reply with exactly JARVIS_OK"}]),
+                    headers={"Authorization": "Bearer " + record["access_token"], "Accept": "text/event-stream"},
+                ) as response:
+                    if response.status_code != 200:
+                        raise sub.SubscriptionError(f"ChatGPT inference rejected (HTTP {response.status_code})")
+                    result = sub.parse_result(sub.completed_response(response.iter_lines()))
+                if result["text"].strip() != "JARVIS_OK":
+                    raise sub.SubscriptionError("Test response did not match expected text")
+            except sub.SubscriptionError as exc:
+                policy.pause_on_failure(ledger, exc)
+                raise
             candidate = {k: record[k] for k in ("client_id", "subject", "id_token", "access_token",
                          "refresh_token", "expires_at", "scopes", "host_id", "issuer")}
             candidate["email"] = identity.get("email", "")
             sub._private_write(session.path, candidate)
-            return {"connected": True, "models": models}
+            policy.clear_pause(ledger)
+            return {"connected": True, "models": models, "tested_model": model,
+                    "latency_ms": round((time.monotonic() - started) * 1000)}
 
 
 def account_status(session):
